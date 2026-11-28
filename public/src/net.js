@@ -11,17 +11,19 @@
 export const CODE_LEN = 3;
 export const newCode = () => String(Math.floor(Math.random() * 10 ** CODE_LEN)).padStart(CODE_LEN, "0");
 
-const relayUrl = (code, create) =>
-  `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${code}${create ? "?create=1" : ""}`;
+const relayUrl = (code, create, token) =>
+  `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/${code}` +
+  (create ? `?create=1${token ? "&token=" + encodeURIComponent(token) : ""}` : "");
 
 /**
  * Opens a connection. on(type, msg) is called for every message, plus "open", "closed" and "error".
+ * token: the host password, if the server has one (only sent when hosting).
  * Returns { send(msg), close(), role, code }.
  */
-export function connect(code, create, on) {
+export function connect(code, create, on, token = "") {
   const net = { code, role: create ? "host" : "guest", open: false, ready: false, rtt: 0, closedByUs: false };
   let ws;
-  try { ws = new WebSocket(relayUrl(code, create)); } catch { setTimeout(() => on("error", { why: "connect" }), 0); return net; }
+  try { ws = new WebSocket(relayUrl(code, create, token)); } catch { setTimeout(() => on("error", { why: "connect" }), 0); return net; }
   ws.addEventListener("open", () => { net.open = true; on("open", {}); });
   ws.addEventListener("message", (e) => {
     let msg;

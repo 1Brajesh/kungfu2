@@ -329,6 +329,10 @@ const me = () => (net && net.role === "guest" ? P2 : P1);
 /** Host, in a match: what happens is collected for the friend's screen. */
 const sharing = () => net && net.role === "host" && scene === "match";
 const inviteUrl = (code) => `${location.origin}/?join=${code}`;
+// The host password (only needed if the server has one set); asked for once and remembered on this device.
+const TOKEN_KEY = "kf2.hostToken";
+const savedToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; } };
+const saveToken = (t) => { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ } };
 
 function startHosting() {
   scene = "lobby"; menu = makeMenu([{ label: "SHARE INVITE LINK", action: "share" }, { label: "CANCEL", action: "cancel" }], { kind: "lobby" });
@@ -337,7 +341,17 @@ function startHosting() {
 }
 function openRoom() {
   lobby.code = newCode(); lobby.status = "Connecting…";
-  net = connect(lobby.code, true, onNet);
+  net = connect(lobby.code, true, onNet, savedToken());
+}
+/** The server wants a host password: ask for it (again, if the saved one was wrong) and try once more. */
+function askHostPassword(n) {
+  n.close(); net = null;
+  const hadOne = !!savedToken();
+  saveToken("");
+  const t = (window.prompt(hadOne ? "That host password didn't work. Try again:" : "Host password:") || "").trim();
+  clearPressed();
+  if (!t) { leaveOnline("Hosting needs the host password"); return; }
+  saveToken(t); lobby.tries = 0; openRoom();
 }
 function startJoining(digits) {
   scene = "lobby"; menu = makeMenu([{ label: "JOIN", action: "go" }, { label: "CANCEL", action: "cancel" }], { kind: "lobby" });
@@ -372,7 +386,7 @@ function onNet(type, msg) {
     n.close(); net = null;
     lobby.status = type === "no_room" ? `No game is waiting with code ${lobby.code}` : `Game ${lobby.code} already has two players`;
     lobby.digits = "";
-  } else if (type === "auth_failed") leaveOnline("Hosting is locked on this server");
+  } else if (type === "auth_failed") askHostPassword(n);
   else if (type === "ready" && n.role === "host") startOnlineMatch();
   else if (type === "setup") { setStage(Math.max(0, STAGES.findIndex((st) => st.id === msg.stage))); startGuestMatch(); }
   else if (type === "st") { snaps.push(msg); if (snaps.length > 8) snaps.splice(0, snaps.length - 3); }

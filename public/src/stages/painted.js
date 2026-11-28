@@ -141,11 +141,11 @@ export const palace = painted({
   birds: "rgba(40,15,10,0.85)", perch: [640, 220],
 });
 export const falls = painted({
-  id: "falls", name: "Waterfall cliffs", file: "mountain-panorama.jpg",
+  id: "falls", name: "Waterfall cliffs", file: "mountain-panorama.jpg", lift: 18,
   tint: [0.95, 0.98, 1.04], shadow: "rgba(30,50,70,0.3)", dust: ["#e9e4d6", "#a59c86"], fallback: ["#bcd6ea", "#7d7360"],
-  mist: [{ y: 330, h: 50, a: 0.45, v: 14 }, { y: 400, h: 40, a: 0.35, v: 9 }],
-  spray: [{ x: 410, y: 420, w: 18 }, { x: 790, y: 330, w: 22 }],
-  birds: "rgba(40,50,60,0.75)", perch: [500, 140],
+  mist: [{ y: 312, h: 50, a: 0.45, v: 14 }, { y: 382, h: 40, a: 0.35, v: 9 }],
+  spray: [{ x: 410, y: 402, w: 18 }, { x: 790, y: 312, w: 22 }],
+  birds: "rgba(40,50,60,0.75)", perch: [500, 122],
 });
 export const shrine = painted({
   id: "shrine", name: "Mountain shrine", file: "mountain-panorama2.jpg",

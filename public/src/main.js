@@ -20,9 +20,12 @@ import { sfx, duck, unlock, audioTick, setVolumes, toggleMute, isMuted } from ".
 const canvas = document.getElementById("game");
 const g = canvas.getContext("2d");
 let scale = 1;
+// The canvas is drawn at most 2400 pixels wide (2.5× the game's size): sharp on a laptop, and a big
+// or high-resolution monitor doesn't multiply the pixels painted every frame (that slowed whole browsers).
+const MAX_PX_W = 2400;
 function fit() {
-  const dpr = Math.min(2, devicePixelRatio || 1);
   const cw = Math.min(innerWidth, (innerHeight * W) / H), ch = (cw * H) / W;
+  const dpr = Math.min(2, devicePixelRatio || 1, MAX_PX_W / cw);
   canvas.style.width = cw + "px"; canvas.style.height = ch + "px";
   canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
   scale = canvas.width / W;
@@ -580,6 +583,9 @@ function render() {
 let acc = 0, last = performance.now(), errShown = false, soundToast = 0;
 function frame(now) {
   requestAnimationFrame(frame); // schedule first so one bad frame can't stop the game
+  // at most 60 frames a second: 120 Hz screens would otherwise paint twice as often for nothing
+  if (now - (frame.ran || 0) < 1000 / 60 - 3) return;
+  frame.ran = now;
   try {
     let fdt = Math.min(0.1, (now - last) / 1000);
     last = now;

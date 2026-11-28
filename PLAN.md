@@ -94,10 +94,13 @@ URL options for testing: `?soundlog` (records every sound played in `window.__so
 - **K.O.:** after the impact freeze the game drops to about a fifth of normal speed and eases back over 1.8 s while the camera closes in on the falling fighter.
 - Fighters report events (step, land, skid, roll, slam) in `f.events`; the game loop turns them into dust, so `fighter.js` draws nothing itself.
 
-### Stages (step 4)
+### Stages (step 4, then more)
+Eight stages: four drawn in code (temple courtyard, bamboo forest, rooftop at night, snowy pass) and four painted backdrops from the original game (lantern grove, palace terrace, waterfall cliffs, mountain shrine) in `public/backdrops/`, with moving bits drawn on top (`stages/painted.js`: floating motes or embers, falling leaves or petals, drifting mist, glowing lights, waterfall spray, birds that fly past and take off at big hits). Each painting has a floor band the fighters' ground line falls on, so it is drawn full-screen as it is; it loads only when its stage is first used. Since the paintings aren't code, the title now says "Every fighter drawn in code".
+- **Bamboo forest** (redrawn because the first one looked like prison bars): clumps at three depths (far ones short and pale with leafy crowns), a clearing with a path toward a warm glow, a leafy canopy hanging thick at the sides, slanting light, a stone lantern, a mossy rock and a bamboo water spout that fills and tips over.
+- **Snowy pass**: snow falling in two layers, prayer flags fluttering on a line, snow-capped peaks, pines, a little shrine; feet kick up snow; big hits knock snow off the pines and whip the flags.
+
 Each stage draws a background and a foreground, moves its own scenery, reacts to big hits, and sets the light on the fighters (a colour multiplier on their palettes), their shadow and the dust colour. B switches stage.
 - **Temple courtyard** (sunny): drifting clouds, swaying cherry trees and lanterns, falling petals. Birds sit on the top roof, peck now and then, fly off at a big hit and come back about five seconds later. Big hits also shake petals loose and swing the lanterns.
-- **Bamboo forest** (misty morning): three depths of bamboo sway in the wind, with a gust every 5–11 s that bends them all and blows the falling leaves sideways. Sunbeams pulse, mist drifts, grass tufts move, and two dark stalks frame the screen in front of the fighters. Big hits shake the stalks and drop a shower of leaves.
 - **Rooftop at night**: twinkling stars, a shooting star now and then, clouds crossing the moon, city windows switching on and off, fireworks going up behind the city, a string of glowing lanterns across the top that swings on big hits, and fireflies. The fighters are lit moonlight blue.
 
 ### Screens, rounds and menus

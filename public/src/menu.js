@@ -100,7 +100,7 @@ export function drawLogo(g, cx, cy, wt) {
   g.restore();
   g.font = FONT(80); g.lineWidth = 14; g.strokeText("2", bx, by + 4); g.fillStyle = "#fff8ec"; g.fillText("2", bx, by + 4);
   g.restore();
-  text(g, "A fighting game drawn entirely in code", cx, cy + 66, 15, "#fff8ec", "center", 5);
+  text(g, "Every fighter drawn in code", cx, cy + 66, 15, "#fff8ec", "center", 5);
 }
 
 const CONTROLS = [

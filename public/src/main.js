@@ -638,6 +638,7 @@ function render() {
     scene, mode: MODES[mode], level: AI.level, stage: stage.name, slow, banner: banner(),
     timer: scene === "match" ? Math.ceil(match.timer) : null, wins: scene === "match" ? match.wins : null, touch: touch.on, muted: isMuted(),
     names: net ? (net.role === "host" ? ["YOU", "FRIEND"] : ["FRIEND", "YOU"]) : null, ping: net ? net.rtt : null,
+    me: scene === "demo" ? -1 : me() === P1 ? 0 : 1, // whose meter gets the key reminder
   });
   if (notice.t > 0) drawText(g, notice.text, W / 2, 128, 18, "#ffd93b", "center", 5);
   if (menu) {

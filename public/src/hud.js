@@ -72,7 +72,7 @@ export function drawHud(g, p1, p2, info) {
     // the gold meter: full means the signature move is ready, and it pulses
     const full = f.sp >= MAX_SP, pulse = full ? 0.5 + 0.5 * Math.sin(performance.now() / 90) : 0;
     bar(g, flip ? x : x + bw - 128, y + 26, 128, 6, f.sp / MAX_SP, null, full ? `rgb(255,${217 + 38 * pulse},${59 + 196 * pulse})` : "#e0a020", flip);
-    if (full) label(g, info.touch ? "SPECIAL!" : "SPECIAL!  (SPACE)", flip ? x : x + bw, y + 48, flip ? "left" : "right", 11);
+    if (full) label(g, i === info.me && !info.touch ? "SPECIAL!  (SPACE)" : "SPECIAL!", flip ? x : x + bw, y + 48, flip ? "left" : "right", 11);
     label(g, `${f.ch.name} · ${names[i]}`, flip ? x + bw : x, y + 48, flip ? "right" : "left", 13);
     if (info.wins) for (let k = 0; k < 2; k++) pip(g, flip ? x + 12 + k * 22 : x + bw - 12 - k * 22, y + (f.sp >= MAX_SP ? 70 : 48), info.wins[i] > k);
   });

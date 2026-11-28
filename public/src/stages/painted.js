@@ -11,7 +11,8 @@ const rand = (a, b) => a + Math.random() * (b - a);
 /**
  * o: id, name, file, tint, shadow, dust, fallback [top, bottom] colours (while the picture loads),
  *    motes { n, col, rise, size }, leaves { n, cols }, mist [{ y, h, a, v }], glows [{ x, y, r, col, a }],
- *    spray [{ x, y, w }], birds: colour of the birds, perch: [x, y] where a flock waits to be startled.
+ *    spray [{ x, y, w }], birds: colour of the birds, perch: [x, y] where a flock waits to be startled,
+ *    lift: px to raise the painting so its floor meets the fighters' feet (the bottom rows are stretched to fill).
  */
 function painted(o) {
   let img = null, ready = false;
@@ -68,7 +69,12 @@ function painted(o) {
     back(g) {
       load();
       const wt = time.wt;
-      if (ready) g.drawImage(img, -10, -6, W + 20, H + 12);
+      if (ready) {
+        const lift = o.lift || 0;
+        g.drawImage(img, -10, -6 - lift, W + 20, H + 12);
+        // the painting's bottom edge, stretched to fill the strip it left
+        if (lift) g.drawImage(img, 0, img.height * 0.97, img.width, img.height * 0.03, -10, H + 4 - lift, W + 20, lift + 4);
+      }
       else {
         const gr = g.createLinearGradient(0, 0, 0, H);
         gr.addColorStop(0, o.fallback[0]); gr.addColorStop(1, o.fallback[1]);
@@ -121,10 +127,10 @@ function painted(o) {
 }
 
 export const grove = painted({
-  id: "grove", name: "Lantern grove", file: "bamboo-forest.jpg",
+  id: "grove", name: "Lantern grove", file: "bamboo-forest.jpg", lift: 58,
   tint: [1.02, 0.95, 0.8], shadow: "rgba(50,35,10,0.35)", dust: ["#d9bf8f", "#9c7f52"], fallback: ["#e3b76a", "#6b5a30"],
   motes: { n: 26, col: "255,226,140", rise: 9, size: 1.8 }, leaves: { n: 12, cols: ["#a6b852", "#c9b75a", "#7f9a44"] },
-  glows: [{ x: 124, y: 290, r: 46, col: "255,200,110", a: 0.45 }, { x: 470, y: 150, r: 150, col: "255,220,150", a: 0.18 }],
+  glows: [{ x: 124, y: 232, r: 46, col: "255,200,110", a: 0.45 }, { x: 470, y: 92, r: 150, col: "255,220,150", a: 0.18 }],
   birds: "rgba(60,45,25,0.8)",
 });
 export const palace = painted({

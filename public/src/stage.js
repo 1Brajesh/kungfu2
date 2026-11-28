@@ -8,5 +8,5 @@ import { rooftop } from "./stages/rooftop.js";
 import { snow } from "./stages/snow.js";
 import { grove, palace, falls, shrine } from "./stages/painted.js";
 
-// Drawn in code first, then the painted backdrops from the original game.
-export const STAGES = [temple, bamboo, rooftop, snow, grove, palace, falls, shrine];
+// The painted backdrops from the original game first (waterfall cliffs is the default), then the ones drawn in code.
+export const STAGES = [falls, grove, palace, shrine, temple, bamboo, rooftop, snow];

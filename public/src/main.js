@@ -36,8 +36,12 @@ addEventListener("resize", fit);
 fit();
 
 // --- settings, remembered between visits ---
-const settings = { level: "Normal", stage: "temple", music: 6, sound: 8, fighter: "kai", opponent: "random" };
-try { Object.assign(settings, JSON.parse(localStorage.getItem("kf2.settings") || "{}")); } catch { /* private mode */ }
+const settings = { v: 2, level: "Normal", stage: "falls", music: 6, sound: 8, fighter: "kai", opponent: "random" };
+try {
+  const saved = JSON.parse(localStorage.getItem("kf2.settings") || "{}");
+  if (!saved.v) delete saved.stage; // saved before the waterfall became the default: start there once
+  Object.assign(settings, saved, { v: 2 });
+} catch { /* private mode */ }
 const saveSettings = () => { try { localStorage.setItem("kf2.settings", JSON.stringify(settings)); } catch { /* ignore */ } };
 if (!LEVEL_NAMES.includes(settings.level)) settings.level = "Normal";
 if (params.has("p1")) settings.fighter = charById(params.get("p1")).id;

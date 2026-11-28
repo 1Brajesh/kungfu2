@@ -1,6 +1,6 @@
-// Health bars, guard meters, the practice-opponent label, banners and the controls line.
+// Health bars, guard (blue) and signature (gold) meters, names, the practice-opponent label, banners and the controls line.
 import { W, H, OUT } from "./config.js";
-import { MAX_HP, MAX_GUARD } from "./fighter.js";
+import { MAX_HP, MAX_GUARD, MAX_SP } from "./fighter.js";
 
 const BIG = '900 22px "Arial Black", Impact, system-ui, sans-serif';
 
@@ -69,8 +69,12 @@ export function drawHud(g, p1, p2, info) {
     bar(g, x, y, bw, 18, hp, f.hpShown / MAX_HP, col, flip);
     const broken = f.move && f.move.name === "stagger";
     bar(g, flip ? x + bw - 220 : x, y + 26, 220, 6, f.guard / MAX_GUARD, null, broken ? "#ff8a3d" : "#8fd8ff", flip);
-    label(g, names[i], flip ? x + bw : x, y + 48, flip ? "right" : "left", 13);
-    if (info.wins) for (let k = 0; k < 2; k++) pip(g, flip ? x + 12 + k * 22 : x + bw - 12 - k * 22, y + 48, info.wins[i] > k);
+    // the gold meter: full means the signature move is ready, and it pulses
+    const full = f.sp >= MAX_SP, pulse = full ? 0.5 + 0.5 * Math.sin(performance.now() / 90) : 0;
+    bar(g, flip ? x : x + bw - 128, y + 26, 128, 6, f.sp / MAX_SP, null, full ? `rgb(255,${217 + 38 * pulse},${59 + 196 * pulse})` : "#e0a020", flip);
+    if (full) label(g, info.touch ? "SPECIAL!" : "SPECIAL!  (SPACE)", flip ? x : x + bw, y + 48, flip ? "left" : "right", 11);
+    label(g, `${f.ch.name} · ${names[i]}`, flip ? x + bw : x, y + 48, flip ? "right" : "left", 13);
+    if (info.wins) for (let k = 0; k < 2; k++) pip(g, flip ? x + 12 + k * 22 : x + bw - 12 - k * 22, y + (f.sp >= MAX_SP ? 70 : 48), info.wins[i] > k);
   });
 
   if (info.timer !== null && info.timer !== undefined) {
@@ -89,9 +93,9 @@ export function drawHud(g, p1, p2, info) {
     g.fillStyle = "#ffd93b"; g.fillText(tag, W / 2, 100);
   }
 
-  if (info.muted) label(g, "SOUND OFF  (M)", W - 14, H - 62, "right", 11);
+  if (info.muted) label(g, info.touch ? "SOUND OFF" : "SOUND OFF  (M)", W - 14, H - 62, "right", 11);
   if (info.ping) label(g, `ping ${info.ping} ms`, 14, H - 62, "left", 11);
   if (info.touch) return; // the on-screen buttons replace the key reminders
   if (info.scene === "practice") footer(g, `T opponent (${info.mode})    1 2 3 CPU level    B stage (${info.stage})    Esc menu`, H - 47);
-  footer(g, "A/D walk   W jump   S crouch   J punch (×3 combo)   K kick   L heavy   S+K sweep   I block   U roll   in air: J / K", H - 21);
+  footer(g, "A/D walk   W jump   S crouch   J punch (×3)   K kick   L heavy   S+K sweep   I block   U roll   air: J / K   SPACE special", H - 21);
 }

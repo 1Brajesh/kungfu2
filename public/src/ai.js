@@ -1,7 +1,8 @@
 // The computer opponent. It "presses buttons" like a player: each update it returns the same intent
 // object as the keyboard, so it obeys every rule the player does (buffers, cooldowns, guard meter).
 // It sees the other fighter a little late (its reaction time), which is what makes it beatable.
-import { time, STAGE } from "./config.js";
+import { time, STAGE, SC } from "./config.js";
+import { specialReady } from "./fighter.js";
 
 /**
  * react: how late it sees you (s). defend: chance it reacts to an attack it sees coming.
@@ -22,6 +23,9 @@ export const LEVEL_NAMES = Object.keys(LEVELS);
  */
 const REACH = { jab: [0, 155], cross: [0, 165], upper: [0, 175], kick: [0, 170], heavy: [135, 185], low: [0, 195], fly: [265, 305], smash: [140, 265] };
 const REACH_LOW = { kick: [130, 205], heavy: [165, 215], low: [0, 210], fly: [275, 335], smash: [140, 290] };
+/** The same for each signature move. Distances are for a normal-sized fighter; bigger fighters reach further. */
+const SIG_REACH = { thunder: [0, 270], swallow: [0, 330], charge: [0, 330], flip: [0, 170] };
+const SIG_LOW = { thunder: [0, 270], swallow: [0, 360], charge: [0, 330], flip: [140, 195] };
 const HURT = new Set(["hitHigh", "hitGut", "blockHit", "stagger", "knockdown", "ko"]);
 const DOWN = new Set(["knockdown", "ko"]);
 
@@ -75,6 +79,7 @@ const P = {
   jumpBack: () => [{ a: "jump", dir: -1, when: free }],
   rollF: () => [{ a: "roll", dir: 1, when: free }],
   rollB: () => [{ a: "roll", dir: -1, when: free }],
+  special: () => [{ a: "special", when: free }],
 };
 
 function setPlan(ai, steps, life = 1.2) { ai.plan = steps; ai.planEnd = time.gt + life; ai.hold = null; }
@@ -110,7 +115,10 @@ export function aiIntent(f, opp, ai) {
   if (f.hp <= 0 || opp.hp <= 0) { ai.plan = []; ai.hold = null; return it; }
 
   const o = perceive(ai, now - L.react);
-  const toward = Math.sign(o.x - f.x) || f.sign, d = Math.abs(o.x - f.x);
+  // distances are judged relative to its own size, so the reach tables fit every fighter
+  const k = f.sc / SC, near = (ff, px) => Math.abs(opp.x - ff.x) / k < px;
+  const toward = Math.sign(o.x - f.x) || f.sign, d = Math.abs(o.x - f.x) / k;
+  const sigIn = (dd) => { const r = (isLow(o) ? SIG_LOW : SIG_REACH)[f.ch.special]; return specialReady(f) && dd >= r[0] && dd <= r[1]; };
   const dJudged = d + (Math.random() - 0.5) * 2 * L.noise;
   if (f.move && HURT.has(f.move.name)) { ai.plan = []; ai.hold = null; }
   if (ai.plan.length && now > ai.planEnd) ai.plan = [];
@@ -138,9 +146,9 @@ export function aiIntent(f, opp, ai) {
   if (opening && o.key !== ai.punished && (free(f) || ai.hold)) {
     ai.punished = o.key;
     if (chance(o.name === "stagger" ? Math.max(L.punish, 0.6) : L.punish)) {
-      let atk = o.name === "stagger" && d >= 135 && d <= 185 ? P.heavy() : attackFor(d, { ...o, block: false }, L, ai);
+      let atk = sigIn(d) && chance(0.7) ? P.special() : o.name === "stagger" && d >= 135 && d <= 185 ? P.heavy() : attackFor(d, { ...o, block: false }, L, ai);
       if (atk) setPlan(ai, atk, 0.6);
-      else if (d < 230) { ai.target = 145; setPlan(ai, [{ a: "punch", when: (ff) => free(ff) && Math.abs(opp.x - ff.x) < 150 }], 0.5); }
+      else if (d < 230) { ai.target = 145; setPlan(ai, [{ a: "punch", when: (ff) => free(ff) && near(ff, 150) }], 0.5); }
     }
   }
 
@@ -148,7 +156,9 @@ export function aiIntent(f, opp, ai) {
   if (o.air && !ai.aaSeen && Math.sign(o.vx) === -toward && d < 320) {
     ai.aaSeen = true;
     if (free(f) && chance(L.defend)) {
-      if (d < 210 && chance(0.35)) setPlan(ai, P.rollF(), 0.4);
+      // the backflip kick is made for this
+      if (f.ch.special === "flip" && specialReady(f) && d < 260) setPlan(ai, [{ a: "special", when: (ff) => free(ff) && opp.air && near(ff, 190) }], 0.8);
+      else if (d < 210 && chance(0.35)) setPlan(ai, P.rollF(), 0.4);
       else setHold(ai, { block: true }, 0.75);
     }
   }
@@ -161,6 +171,7 @@ export function aiIntent(f, opp, ai) {
     const sweepy = (ai.uses.low || 0) / total;
     const wallBehind = toward > 0 ? f.x - STAGE.left : STAGE.right - f.x;
     if (DOWN.has(o.name)) ai.target = rnd(165, 200);
+    else if (sigIn(dJudged) && !o.air && chance(L.aggr * (o.block && f.ch.special !== "charge" ? 0.3 : 0.8))) setPlan(ai, P.special(), 0.5);
     else if (wallBehind < 70 && d < 175 && chance(0.35)) setPlan(ai, P.rollF(), 0.5);
     else if (f.guard < 30) { ai.target = rnd(210, 260); }
     else if (dJudged > 205) {
@@ -184,7 +195,7 @@ export function aiIntent(f, opp, ai) {
       else if (c === "stepIn") {
         ai.target = 140;
         const follow = chance(0.5) ? P.combo(chance(L.combo) ? 3 : 2, L) : P.kick();
-        follow[0].when = (ff) => free(ff) && Math.abs(opp.x - ff.x) < 158;
+        follow[0].when = (ff) => free(ff) && near(ff, 158);
         setPlan(ai, follow, 1.0);
       } else if (c === "back") ai.target = rnd(200, 250);
       else if (c === "guard") setHold(ai, { block: true }, rnd(0.25, 0.6));

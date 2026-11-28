@@ -108,19 +108,19 @@ const CONTROLS = [
   ["Punch, press again for a combo", "J"], ["Kick", "K"], ["Heavy kick (knocks down)", "L"],
   ["Sweep (gets past a block)", "S + K"], ["Block (wears down your guard)", "I  (hold)"],
   ["Roll (through them if you hold toward)", "U"], ["In the air: flying kick / down smash", "K / J"],
-  ["Pause", "Esc  or  P"],
+  ["Signature move (when the gold meter is full)", "SPACE  or  H"], ["Pause", "Esc  or  P"],
 ];
 
 /** The controls card, shown from the title menu. */
 export function drawControls(g) {
   dim(g, 0.6);
-  const x = 170, y = 70, w = 620, h = 400;
+  const x = 170, y = 58, w = 620, h = 424;
   roundRect(g, x - 4, y - 4, w + 8, h + 8, 18); g.fillStyle = OUT; g.fill();
   roundRect(g, x, y, w, h, 14); g.fillStyle = "#fff8ec"; g.fill();
   text(g, "CONTROLS", W / 2, y + 34, 30, "#ffd93b", "center", 8);
   g.font = '600 16px system-ui, -apple-system, sans-serif'; g.textBaseline = "middle";
   CONTROLS.forEach(([what, keys], i) => {
-    const yy = y + 78 + i * 27;
+    const yy = y + 76 + i * 27;
     g.fillStyle = OUT; g.textAlign = "left"; g.fillText(what, x + 36, yy);
     g.font = FONT(15); g.textAlign = "right"; g.fillText(keys, x + w - 36, yy);
     g.font = '600 16px system-ui, -apple-system, sans-serif';

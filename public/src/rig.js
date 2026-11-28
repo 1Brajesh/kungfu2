@@ -63,6 +63,14 @@ export const POSES = {
   tuck: { lean: 0.6, tilt: 0.3, ...TUCK },
   // winning a round: front fist up, back hand on the hip, chin up
   victory: { lean: -0.08, tilt: -0.2, aFs: 2.75, aFe: 0.35, aBs: -0.6, aBe: 1.6, hipDy: -2 },
+  // signature moves
+  thunderHigh: { lean: -0.72, tilt: 0.15, lFh: 2.05, lFk: 0.04, ikF: 0, hipDx: 6, aFs: 0.7, aFe: 1.7, aBs: -0.9, aBe: 0.8 },
+  swallowWind: { lean: 0.5, tilt: -0.2, hipDy: 24, hipDx: -6, aFs: -0.5, aFe: 1.2, aBs: -0.7, aBe: 1.0, reachF: 6, reachB: -6 },
+  swallow: { lean: 0.55, tilt: -0.25, hipDy: 14, hipDx: 16, aFs: 1.5, aFe: 0.05, aBs: 1.32, aBe: 0.12, reachF: 18 },
+  chargeWind: { lean: 0.35, tilt: 0.1, hipDx: -8, hipDy: 8, aFs: 0.2, aFe: 2.3, aBs: -0.3, aBe: 2.0, reachB: -8 },
+  charge: { lean: 0.55, tilt: 0.3, hipDx: 14, hipDy: 6, aFs: 1.25, aFe: 1.9, aBs: 0.1, aBe: 2.2, reachF: 16, reachB: -4 },
+  flipCrouch: { lean: 0.3, hipDy: 16, aFs: 0.4, aFe: 1.6, aBs: 0.2, aBe: 1.7 },
+  flipKick: { lean: -0.2, rot: -0.5, lFh: 1.9, lFk: 0.05, lBh: 0.5, lBk: 1.8, ikF: 0, ikB: 0, aFs: -0.6, aFe: 0.8, aBs: -0.9, aBe: 0.8 },
 };
 
 export const P = (name, over) => Object.assign({}, BASE, POSES[name], over);
@@ -75,6 +83,8 @@ const k = (t, name, ease = "io", over) => ({ t, ease, p: P(name, over) });
  *   active: when the strike can land; limb: which point strikes; dmg, push (px/s), kd (knocks down), low (beats standing block)
  *   slide: move forward at v px/s until a time; pass: can go through the opponent (rolls)
  *   inv: window in which hits pass through; air: an air attack (landing ends it); hold: never ends by itself
+ *   Signature moves (sig) also have: hits (several strikes, each with its own window, limb and damage),
+ *   slide.from (when the dash starts), armor (hits still hurt but don't stop it), hop (leaves the ground)
  */
 const roll = (dir) => ({
   len: 0.56, inv: [0, 0.38], slide: { v: 560 * dir, until: 0.4 }, pass: true, stepDur: 0.1,
@@ -113,8 +123,47 @@ export const MOVES = {
   victory: { len: 0.45, hold: true, stepDur: 0.12, track: [k(0, "guard"), k(0.18, "victory", "io", { hipDy: 8 }), k(0.45, "victory", "out")] },
   ko: { len: 0.5, hold: true, inv: [0, 99], stepDur: 0.12,
     track: [k(0, "guard"), k(0.08, "hitBig", "out"), k(0.32, "fall"), k(0.5, "lying", "out")] },
+
+  // --- signature moves, one per fighter (used when the gold meter is full) ---
+  // Kai: three kicks while stepping in, the last one high and knocking down
+  thunder: { atk: true, sig: true, len: 0.92, cancel: 0.92, stepDur: 0.08, slide: { v: 200, until: 0.6 },
+    hits: [{ active: [0.11, 0.2], limb: "toeF", dmg: 6, push: 60, pow: 1.1 },
+      { active: [0.31, 0.41], limb: "toeB", dmg: 6, push: 60, pow: 1.2 },
+      { active: [0.53, 0.68], limb: "toeF", dmg: 12, push: 340, kd: true, pow: 2 }],
+    track: [k(0, "guard"), k(0.07, "kickChamber"), k(0.13, "kick", "out"), k(0.2, "kick"), k(0.27, "heavyChamber"), k(0.34, "heavy", "out"),
+      k(0.41, "heavy"), k(0.49, "kickChamber", "io", { lFh: 1.7 }), k(0.56, "thunderHigh", "out"), k(0.68, "thunderHigh"), k(0.8, "kickChamber"), k(0.92, "guard")] },
+  // Rin: drops low, then darts in with both palms
+  swallow: { atk: true, sig: true, len: 0.66, cancel: 0.66, stepDur: 0.07, slide: { from: 0.12, v: 820, until: 0.3 },
+    hits: [{ active: [0.16, 0.36], limb: "fistF", dmg: 18, push: 380, kd: true, pow: 1.9 }],
+    track: [k(0, "guard"), k(0.12, "swallowWind"), k(0.2, "swallow", "out"), k(0.38, "swallow"), k(0.66, "guard")] },
+  // Bo: a shoulder charge that hits keep landing on without stopping
+  charge: { atk: true, sig: true, len: 0.8, cancel: 0.8, stepDur: 0.08, slide: { from: 0.14, v: 640, until: 0.5 }, armor: [0.06, 0.5],
+    hits: [{ active: [0.18, 0.5], limb: "elbowF", dmg: 18, push: 420, kd: true, pow: 2 }],
+    track: [k(0, "guard"), k(0.14, "chargeWind"), k(0.22, "charge", "out"), k(0.5, "charge"), k(0.8, "guard")] },
+  // Yue: a backflip with the front foot sweeping up through anyone in front or jumping in
+  flip: { atk: true, sig: true, air: true, len: 0.8, cancel: 0.8, stepDur: 0.1, hop: { t: 0.09, vy: 700, vx: -90 },
+    hits: [{ active: [0.12, 0.32], limb: "toeF", dmg: 16, push: 300, kd: true, pow: 1.9 }],
+    track: [k(0, "guard"), k(0.08, "flipCrouch"), k(0.2, "flipKick", "out"), k(0.3, "flipKick", "io", { lFh: 2.2, rot: -1.6 }),
+      k(0.45, "tuck", "io", { rot: -3.8 }), k(0.6, "jumpTuck", "io", { rot: -2 * PI }), k(0.7, "jumpStretch", "io", { rot: -2 * PI })] },
 };
-for (const name in MOVES) MOVES[name].name = name;
+for (const name in MOVES) {
+  const m = MOVES[name];
+  m.name = name;
+  // every attack gets a list of strikes; a plain attack is one strike, the move itself
+  if (m.hits) {
+    m.hits = m.hits.map((h, i) => ({ ...m, ...h, hits: null, part: i }));
+    m.active = [m.hits[0].active[0], m.hits[m.hits.length - 1].active[1]];
+    m.limb = m.hits[0].limb; m.pow = Math.max(...m.hits.map((h) => h.pow)); m.dmg = m.hits.reduce((a, h) => a + h.dmg, 0);
+  } else if (m.atk) m.hits = [m];
+}
+
+/** The strike of an attack happening at time mt (or about to): its limb, window and damage. */
+export function strikeAt(m, mt) {
+  if (!m || !m.hits) return null;
+  let cur = m.hits[0];
+  for (const h of m.hits) if (mt >= h.active[0] - 0.1) cur = h;
+  return cur;
+}
 
 export function lerpPose(a, b, u) {
   const o = {};

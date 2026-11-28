@@ -20,7 +20,8 @@ It is separate from the original KungFu (kungfu.brajesh.com, sprite sheets) and 
 | File | What's in it |
 |---|---|
 | `config.js` | Screen size, bone lengths, colours, speeds |
-| `rig.js` | Poses, moves (keyframes over time), the skeleton maths, leg bending |
+| `rig.js` | Poses, moves (keyframes over time, including the four signature moves), the skeleton maths, leg bending |
+| `fighters.js` | The roster: each fighter's size, stats, colours, look and signature move |
 | `fighter.js` | One fighter: actions, combos, jumping, rolling, footsteps, ribbons, health, guard, hit checks |
 | `draw.js` | Draws a fighter from its skeleton, plus the skeleton view |
 | `stage.js` | The list of stages |
@@ -28,13 +29,13 @@ It is separate from the original KungFu (kungfu.brajesh.com, sprite sheets) and 
 | `stages/common.js` | Helpers the stages share (seeded random, hills, clouds, springs, falling leaves) |
 | `fx.js` | Hit stars and words, flying bits, speed-line bursts, shock rings, dust, screen flash, strike streaks |
 | `input.js` | Keyboard |
-| `hud.js` | Health bars, guard meters, banners, the controls line |
+| `hud.js` | Health bars, guard (blue) and signature (gold) meters, names, banners, the controls line |
 | `menu.js` | Title, pause and match-over menus (keys, mouse and touch), the logo, the controls card |
-| `touch.js` | On-screen controls for phones: floating stick, five buttons, pause; they press the same keys as the keyboard |
+| `touch.js` | On-screen controls for phones: floating stick, six buttons (SPECIAL fills with the gold meter), pause; they press the same keys as the keyboard |
 | `audio.js` | Sound and music: Web Audio, variation, panning, music muffle and dips, K.O. slow-motion sound |
 | `net.js` | Online play: the WebSocket to the relay, room codes |
 | `ai.js` | The computer opponent: sees you a moment late, spaces, attacks, blocks, ducks, jumps and punishes misses |
-| `main.js` | The game loop, the screens (title, match, practice), rounds and timer, hit-freeze, shake and zoom, K.O. |
+| `main.js` | The game loop, the screens (title, fighter select, match, practice, online lobby), rounds and timer, hit-freeze, shake and zoom, K.O. |
 
 ### How the fighters move
 - Each fighter is a **jointed skeleton**: hip, torso, head, two arms and two legs. Angles are measured from straight down, and + means toward the opponent.
@@ -57,15 +58,16 @@ It is separate from the original KungFu (kungfu.brajesh.com, sprite sheets) and 
 | Block (hold; wears the guard meter down) | I |
 | Roll (through the opponent if you hold toward them, otherwise away) | U |
 | Flying kick / down smash (in the air) | K / J |
+| Signature move (when the gold meter is full) | Space or H |
 | Pause menu (resume, restart, sound, main menu) | Esc or P |
-| Sound on/off (title and menus only: in a fight M is too close to J and K) | M |
+| Sound on/off (title and menus only: in a fight M is too close to J and K). On a phone: the SOUND ON/OFF button in the title's corner, or ALL SOUND in the SOUND menu | M |
 | *Practice only:* change what the opponent does (stand, block, crouch, jump, CPU) | T |
 | *Practice only:* CPU level Easy / Normal / Hard | 1 / 2 / 3 |
 | *Practice only:* change stage | B |
 | Skeleton view | ` (backquote) |
 | Slow motion | O |
 
-URL options for testing: `?soundlog` (records every sound played in `window.__sounds`), `?touch` (show the touch controls on a computer), `?rig` (skeleton on), `?slow`, `?fight` (skip the title, straight into a match), `?mode=Block` (straight into practice; Stand, Block, Crouch, Jump or CPU), `?level=Hard`, `?demo` or `?demo=Hard` (the computer plays both sides), `?stage=bamboo` or `?stage=rooftop`.
+URL options for testing: `?soundlog` (records every sound played in `window.__sounds`), `?touch` (show the touch controls on a computer), `?rig` (skeleton on), `?slow`, `?fight` (skip the title, straight into a match), `?mode=Block` (straight into practice; Stand, Block, Crouch, Jump or CPU), `?level=Hard`, `?demo` or `?demo=Hard` (the computer plays both sides), `?stage=bamboo` or `?stage=rooftop`, `?p1=bo&p2=yue` (fighters: kai, rin, bo, yue; p2 can be random). Test scripts can set `window.__hold = true` and step the game with `__kf.step(1/60)`.
 
 ### Fighting rules (step 2)
 - Health 100. Jab 6, cross 8, uppercut 12, kick 10, sweep 8, flying kick 14, down smash 16, heavy kick 20.
@@ -125,9 +127,18 @@ Each stage draws a background and a foreground, moves its own scenery, reacts to
 3. **Effects** (done): streaks on every strike, a bigger freeze, zoom and shake on heavies, dust from steps and landings, slow motion on the final hit.
 4. **Living backgrounds** (done): temple courtyard, bamboo forest, rooftop at night, each with moving parts.
 5. **The computer opponent**, **rounds and menus** and **touch controls for phones** (all done).
-   *Next: step 6, more fighters.*
-6. **More fighters** (2–4): their own outfits, hair, faces, sizes and a signature move each.
+6. **More fighters** (done): four fighters with their own outfits, hair, faces, sizes, stats and a signature move each (see below).
 7. **Online play** (done, brought forward) through the original game's relay design.
+
+### Fighters (step 6)
+Everyone has the same moves; the fighters differ in size (which changes reach and how big a target they are), power (damage dealt), speed (walking), quick (how fast their attacks play out), toughness (damage taken), look and signature move. Numbers are in `fighters.js`.
+- **Kai** (white gi, red headband): balanced. *Thunder Feet*: three kicks while stepping in, the last one high and knocking down.
+- **Rin** (blue gi, hair in a bun with pins): smaller, walks and attacks faster. *Swallow Palm*: drops low, then darts in with both palms.
+- **Bo** (monk's orange robe, bald, beard, beads): bigger and thicker, slow, hits harder and takes less damage. *Bull Charge*: a shoulder charge that hits land on without stopping (they still hurt).
+- **Yue** (sleeveless jade vest, ponytail, arm wraps): long legs. *Moon Flip*: a backflip kick, best against someone jumping in.
+- **Gold meter:** fills from landing hits (most), taking hits, and blocking or being blocked; empties each round. When it's full the bar pulses, SPECIAL! shows, and Space (or the SPECIAL button) does the signature move: the game stops for a moment, the name pops up, and the strike leaves a gold streak. It can also cancel the end of a normal attack. In CPU-vs-CPU tests each fighter used it about once a round.
+- **Choosing:** FIGHT THE CPU and PRACTICE open the select screen (you and the opponent, or RANDOM, shown as a shadow until the fight starts); the choices are remembered. Online, each player picks under PLAY ONLINE → YOUR FIGHTER; the friend's game sends its pick when it joins. Same fighter on both sides: the second one wears other colours. The title screen shows two random fighters.
+- **Balance:** Hard CPU vs Hard CPU, 168 rounds: every fighter won between 38% and 60% (within the noise of the test).
 
 ### Sound (pass 1 of 3 done)
 The sounds (ElevenLabs) and the music, "Bamboo Grove Duel" (Suno), come from the original game, in `public/sounds/`. The music is the 1.5 MB m4a, with the mp3 as a fallback.

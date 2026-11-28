@@ -1,11 +1,13 @@
 // Game loop (fixed 60 Hz updates, drawing every screen frame) and the flow between screens:
 //   title    two computer fighters spar behind the logo and the menu
+//   select   choose your fighter and the opponent, before a match or practice
 //   match    you against the computer: best of 3 rounds, 60 s each
 //   practice you against a practice dummy (or the computer), no rounds; T, 1/2/3 and B change things
 //   demo     (?demo) the computer plays both sides, for testing
-import { W, H, DT, PAL, params, time } from "./config.js";
+import { W, H, DT, GROUND, params, time } from "./config.js";
 import { readP1, take, clearPressed, anyPressed } from "./input.js";
-import { makeFighter, resetFighter, updateFighter, resolveSpacing, finishFighter, checkHit, applyHit, startMove, toWorld, TRAIL_LIFE, snapFighter, applySnap } from "./fighter.js";
+import { makeFighter, resetFighter, setCharacter, updateFighter, resolveSpacing, finishFighter, checkHit, applyHit, startMove, toWorld, TRAIL_LIFE, snapFighter, applySnap, MAX_SP } from "./fighter.js";
+import { ROSTER, charById, randomChar } from "./fighters.js";
 import { MOVES } from "./rig.js";
 import { connect, newCode, CODE_LEN } from "./net.js";
 import { drawFighter, drawRibbons, drawShadow, drawRig, drawDizzy, tintPal } from "./draw.js";
@@ -34,16 +36,19 @@ addEventListener("resize", fit);
 fit();
 
 // --- settings, remembered between visits ---
-const settings = { level: "Normal", stage: "temple", music: 6, sound: 8 };
+const settings = { level: "Normal", stage: "temple", music: 6, sound: 8, fighter: "kai", opponent: "random" };
 try { Object.assign(settings, JSON.parse(localStorage.getItem("kf2.settings") || "{}")); } catch { /* private mode */ }
 const saveSettings = () => { try { localStorage.setItem("kf2.settings", JSON.stringify(settings)); } catch { /* ignore */ } };
 if (!LEVEL_NAMES.includes(settings.level)) settings.level = "Normal";
+if (params.has("p1")) settings.fighter = charById(params.get("p1")).id;
+if (params.has("p2")) settings.opponent = params.get("p2") === "random" ? "random" : charById(params.get("p2")).id;
 if (LEVEL_NAMES.includes(params.get("level"))) settings.level = params.get("level");
 setVolumes(settings.music, settings.sound);
 
 const START = [330, 630];
-const P1 = makeFighter("p1", START[0], PAL.white, 1);
-const P2 = makeFighter("p2", START[1], PAL.blue, -1);
+const P1 = makeFighter("p1", START[0], ROSTER[0], 1);
+const P2 = makeFighter("p2", START[1], ROSTER[1], -1);
+let hideP2 = false; // the select screen shows a random opponent as a shadow
 let slow = params.has("slow"), showRig = params.has("rig");
 let freeze = 0, shake = 0, camX = 0, camY = 0, zoom = 0, zoomAt = [W / 2, H / 2];
 
@@ -51,9 +56,23 @@ let freeze = 0, shake = 0, camX = 0, camY = 0, zoom = 0, zoomAt = [W / 2, H / 2]
 let stageI = 0, stage, pals;
 function setStage(i) {
   stageI = (i + STAGES.length) % STAGES.length; stage = STAGES[stageI];
-  pals = new Map([[P1, tintPal(P1.pal, stage.tint)], [P2, tintPal(P2.pal, stage.tint)]]);
+  refreshPals();
   setDustColors(stage.dust[0], stage.dust[1]);
 }
+const SHADOW = Object.fromEntries(Object.keys(ROSTER[0].pal).map((k) => [k, "#2b2233"]));
+function refreshPals() { pals = new Map([[P1, tintPal(P1.pal, stage.tint)], [P2, hideP2 ? SHADOW : tintPal(P2.pal, stage.tint)]]); }
+/** Who is fighting: the second player gets the other colours if both are the same fighter. Positions reset next round. */
+function setFighters(c1, c2) {
+  setCharacter(P1, c1, false); setCharacter(P2, c2, c1 === c2);
+  if (stage) refreshPals();
+}
+/** The fighters picked on the select screen (a random opponent is chosen now). */
+function usePicks() {
+  hideP2 = false;
+  setFighters(charById(settings.fighter), settings.opponent === "random" ? randomChar(settings.fighter) : charById(settings.opponent));
+}
+/** Two random fighters spar on the title screen. */
+function randomPair() { const a = randomChar(); setFighters(a, Math.random() < 0.15 ? a : randomChar(a.id)); }
 const stageIndex = (id) => (id === "random" ? Math.floor(Math.random() * STAGES.length) : Math.max(0, STAGES.findIndex((s) => s.id === id)));
 setStage(stageIndex(params.get("stage") || settings.stage));
 
@@ -109,19 +128,45 @@ function startPractice() {
   resetFighters();
 }
 function goTitle() {
-  scene = "title"; clearPressed(); resetTouch(); showControls = false;
+  scene = "title"; clearPressed(); resetTouch(); showControls = false; hideP2 = false;
   setStage(stageIndex(settings.stage));
-  resetFighters();
+  randomPair(); resetFighters();
   menu = titleMenu();
+}
+
+// --- choosing fighters ---
+const CHAR_NAMES = ROSTER.map((c) => c.name), OPP_NAMES = [...CHAR_NAMES, "RANDOM"];
+const SELECT_X = [140, 820];
+let selectFor = "fight";
+function openSelect(forWhat) {
+  scene = "select"; selectFor = forWhat; clearPressed(); resetTouch(); showControls = false;
+  setStage(stageIndex(settings.stage));
+  showPicks(null);
+  menu = makeMenu([
+    { label: "YOU", values: CHAR_NAMES, index: ROSTER.indexOf(charById(settings.fighter)),
+      onChange: (i) => { settings.fighter = ROSTER[i].id; saveSettings(); showPicks(P1); } },
+    { label: "OPPONENT", values: OPP_NAMES, index: settings.opponent === "random" ? ROSTER.length : ROSTER.indexOf(charById(settings.opponent)),
+      onChange: (i) => { settings.opponent = i === ROSTER.length ? "random" : ROSTER[i].id; saveSettings(); showPicks(P2); } },
+    { label: forWhat === "practice" ? "START PRACTICE" : "FIGHT!", action: "go-" + forWhat },
+    { label: "BACK", action: "title" },
+  ], { kind: "select", gap: 8, bh: 38 });
+}
+/** Puts the picked fighters on the select screen; the one just changed strikes a pose. */
+function showPicks(changed) {
+  const random = settings.opponent === "random";
+  hideP2 = random;
+  setFighters(charById(settings.fighter), random ? randomChar(settings.fighter) : charById(settings.opponent));
+  resetFighter(P1, SELECT_X[0], 1); resetFighter(P2, SELECT_X[1], -1); clearFx(); koT = -1; zoom = 0; freeze = 0;
+  if (changed && !(changed === P2 && random)) { startMove(changed, "victory"); sfx("whiff", { vol: 0.3, rate: 0.9, x: changed.x }); }
 }
 
 const STAGE_IDS = [...STAGES.map((s) => s.id), "random"];
 const STAGE_NAMES = [...STAGES.map((s) => s.name), "Random"];
 function titleMenu() {
   return makeMenu([
-    { label: "FIGHT THE CPU", action: "fight" },
+    { label: "FIGHT THE CPU", action: "pick-fight" },
     { label: "PLAY ONLINE", action: "online" },
-    { label: "PRACTICE", action: "practice" },
+    { label: "PRACTICE", action: "pick-practice" },
     { label: "CPU LEVEL", values: LEVEL_NAMES, index: LEVEL_NAMES.indexOf(settings.level),
       onChange: (i) => { settings.level = LEVEL_NAMES[i]; saveSettings(); } },
     { label: "STAGE", values: STAGE_NAMES, index: Math.max(0, STAGE_IDS.indexOf(settings.stage)),
@@ -133,6 +178,8 @@ function titleMenu() {
 const onlineMenu = () => makeMenu([
   { label: "HOST A GAME", action: "host" },
   { label: "JOIN A GAME", action: "join" },
+  { label: "YOUR FIGHTER", values: CHAR_NAMES, index: ROSTER.indexOf(charById(settings.fighter)),
+    onChange: (i) => { settings.fighter = ROSTER[i].id; saveSettings(); } },
   { label: "BACK", action: "title" },
 ], { kind: "title", gap: 7, bh: 36 });
 /** Music and sound volume, opened from the title or pause menu; BACK returns there. */
@@ -141,6 +188,7 @@ function soundMenu(back) {
   return makeMenu([
     { label: "MUSIC", values: levels, index: settings.music, onChange: (i) => { settings.music = i; setVolumes(settings.music, settings.sound); saveSettings(); } },
     { label: "SOUND EFFECTS", values: levels, index: settings.sound, onChange: (i) => { settings.sound = i; setVolumes(settings.music, settings.sound); saveSettings(); sfx("hit-light", { vol: 0.6 }); } },
+    { label: "ALL SOUND", values: ["ON", "OFF"], index: isMuted() ? 1 : 0, onChange: (i) => { if ((i === 1) !== isMuted()) toggleMute(); } },
     { label: "BACK", action: "back" },
   ], { kind: back.kind, back, gap: back.gap, bh: back.bh });
 }
@@ -167,6 +215,9 @@ function doAction(a) {
   if (!a) return;
   if (a === "fight") startMatch();
   else if (a === "practice") startPractice();
+  else if (a === "pick-fight" || a === "pick-practice") openSelect(a.slice(5));
+  else if (a === "go-fight") { usePicks(); startMatch(); }
+  else if (a === "go-practice") { usePicks(); startPractice(); }
   else if (a === "controls") showControls = true;
   else if (a === "sound") { const back = menu; menu = soundMenu(back); menu.sel = 0; }
   else if (a === "back") { const back = menu.back; back.items.forEach((it) => { if (it.label === "SOUND") back.sel = back.items.indexOf(it); }); menu = back; }
@@ -218,6 +269,7 @@ function endRound(winner, why) {
 
 const IDLE = { dir: 0, speed: 1 };
 function intents() {
+  if (scene === "select") return [IDLE, IDLE];
   if (scene === "title" || scene === "demo" || scene === "lobby") {
     return koT >= 0 ? [IDLE, IDLE] : [aiIntent(P1, P2, AI1), aiIntent(P2, P1, AI)];
   }
@@ -264,9 +316,10 @@ function hitSound(r, x) {
   else o("hit-light", 0.45 + 0.15 * r.pow, 1.15 - 0.1 * r.pow);
 }
 // Whoosh pitch by attack: quick jabs swish high, the heavy kick swooshes low.
-const SWING = { jab: 1.35, cross: 1.2, upper: 1.0, kick: 1.0, low: 1.1, heavy: 0.78 };
+const SWING = { jab: 1.35, cross: 1.2, upper: 1.0, kick: 1.0, low: 1.1, heavy: 0.78, thunder: 1.05, swallow: 1.25, charge: 0.7 };
 function eventSound(e, f) {
-  if (e.t === "swing") {
+  if (e.t === "special") { sfx("spin-attack", { vol: 0.6, rate: 0.75, x: e.x, vary: 0 }); sfx("whiff", { vol: 0.4, rate: 0.55, x: e.x }); duck(0.5, 0.4); }
+  else if (e.t === "swing") {
     if (e.move.air) sfx("spin-attack", { vol: 0.45, x: e.x });
     else sfx("whiff", { vol: 0.22 + 0.08 * e.move.pow, rate: SWING[e.move.name] || 1, x: e.x });
   } else if (e.t === "step") {
@@ -283,7 +336,7 @@ function step(dt) {
   time.wt += dt;
   if (koT >= 0) koT += dt;
   if (scene === "match") stepMatch(dt);
-  else if (koT > 3.2) resetFighters(); // practice, title, lobby, demo: just start again
+  else if (koT > 3.2) { if (scene === "title") randomPair(); resetFighters(); } // practice, title, lobby, demo: just start again
   if (scene === "practice" && !menu) {
     if (take("KeyB")) setStage(stageI + 1);
     if (take("KeyT")) { mode = (mode + 1) % MODES.length; P2.homing = false; resetAI(AI); }
@@ -300,6 +353,8 @@ function step(dt) {
     for (const f of [P1, P2]) {
       for (const e of f.events) {
         if (e.t === "slam") { const h = toWorld(f, f.sol.head)[0], b = toWorld(f, f.sol.hip)[0]; e.x = (h + b) / 2; shake = Math.max(shake, 3); }
+        // a signature move: everything stops for a moment and the camera leans in
+        if (e.t === "special") { freeze = Math.max(freeze, 0.24); zoom = Math.max(zoom, 0.07); zoomAt = [f.x, GROUND - 130]; }
         fighterEvent(e, f); eventSound(e, f);
         if (sharing()) out.push(["f", f === P1 ? 0 : 1, e.move ? { ...e, move: e.move.name } : e]);
       }
@@ -328,6 +383,7 @@ const notify = (text, t = 3.5) => { notice.text = text; notice.t = t; };
 let out = [];                                  // host: what happened since the last snapshot
 let remote = { d: 0, c: 0, b: 0, p: "" };      // host: what the guest is pressing
 let snaps = [], guestSpeed = 1, sentIn = "", sentInT = 0; // guest
+let guestPick = null, pickWait = 0;            // host: the fighter the friend chose
 const me = () => (net && net.role === "guest" ? P2 : P1);
 /** Host, in a match: what happens is collected for the friend's screen. */
 const sharing = () => net && net.role === "host" && scene === "match";
@@ -374,7 +430,7 @@ function shareInvite() {
 /** Leaves online play (or stops trying to connect) and goes back to the title, with a message. */
 function leaveOnline(text) {
   if (net) { net.close(); net = null; }
-  clearInterval(startOnlineMatch.ping);
+  clearInterval(startOnlineMatch.ping); clearTimeout(pickWait); guestPick = null;
   snaps = []; out = [];
   goTitle();
   if (text) notify(text, 4);
@@ -390,8 +446,15 @@ function onNet(type, msg) {
     lobby.status = type === "no_room" ? `No game is waiting with code ${lobby.code}` : `Game ${lobby.code} already has two players`;
     lobby.digits = "";
   } else if (type === "auth_failed") askHostPassword(n);
-  else if (type === "ready" && n.role === "host") startOnlineMatch();
-  else if (type === "setup") { setStage(Math.max(0, STAGES.findIndex((st) => st.id === msg.stage))); startGuestMatch(); }
+  // the friend says which fighter they chose; if their game is too old to say, they get one after a moment
+  else if (type === "ready" && n.role === "host") { guestPick = null; clearTimeout(pickWait); pickWait = setTimeout(() => net && scene === "lobby" && startOnlineMatch(), 2500); }
+  else if (type === "ready" && n.role === "guest") n.send({ type: "pick", f: settings.fighter });
+  else if (type === "pick" && n.role === "host") { guestPick = msg.f; clearTimeout(pickWait); if (scene === "lobby") startOnlineMatch(); }
+  else if (type === "setup") {
+    setStage(Math.max(0, STAGES.findIndex((st) => st.id === msg.stage)));
+    if (msg.f) setFighters(charById(msg.f[0]), charById(msg.f[1]));
+    startGuestMatch();
+  }
   else if (type === "st") { snaps.push(msg); if (snaps.length > 8) snaps.splice(0, snaps.length - 3); }
   else if (type === "in") { remote.d = msg.d; remote.c = msg.c; remote.b = msg.b; remote.p += msg.p || ""; }
   else if (type === "again" && n.role === "host" && match.phase === "over") startOnlineMatch();
@@ -406,7 +469,10 @@ function startOnlineMatch() {
   scene = "match"; menu = null; clearPressed(); resetTouch();
   match.round = 1; match.wins = [0, 0];
   remote = { d: 0, c: 0, b: 0, p: "" };
-  net.send({ type: "setup", stage: stage.id });
+  hideP2 = false;
+  setFighters(charById(settings.fighter), guestPick ? charById(guestPick) : randomChar(settings.fighter));
+  if (!guestPick) guestPick = P2.ch.id;
+  net.send({ type: "setup", stage: stage.id, f: [P1.ch.id, P2.ch.id] });
   startRound();
   clearInterval(startOnlineMatch.ping);
   startOnlineMatch.ping = setInterval(() => net && net.send({ type: "ping", t: performance.now() }), 2000);
@@ -421,7 +487,7 @@ function startGuestMatch() {
 function remoteIntent() {
   const p = remote.p; remote.p = "";
   return { dir: remote.d, speed: 1, crouch: !!remote.c, block: !!remote.b,
-    punch: p.includes("j"), kick: p.includes("k"), heavy: p.includes("l"), jump: p.includes("w"), roll: p.includes("u") };
+    punch: p.includes("j"), kick: p.includes("k"), heavy: p.includes("l"), jump: p.includes("w"), roll: p.includes("u"), special: p.includes("s") };
 }
 
 function sendSnapshot(sp) {
@@ -439,7 +505,7 @@ function sendSnapshot(sp) {
 function guestStep(dt) {
   time.wt += dt;
   const it = menu ? IDLE : readP1();
-  const p = (it.punch ? "j" : "") + (it.kick ? "k" : "") + (it.heavy ? "l" : "") + (it.jump ? "w" : "") + (it.roll ? "u" : "");
+  const p = (it.punch ? "j" : "") + (it.kick ? "k" : "") + (it.heavy ? "l" : "") + (it.jump ? "w" : "") + (it.roll ? "u" : "") + (it.special ? "s" : "");
   const held = `${it.dir}|${it.crouch ? 1 : 0}|${it.block ? 1 : 0}`;
   sentInT -= dt;
   if (p || held !== sentIn || sentInT <= 0) { net.send({ type: "in", d: it.dir, c: it.crouch ? 1 : 0, b: it.block ? 1 : 0, p }); sentIn = held; sentInT = 0.5; }
@@ -547,6 +613,7 @@ function render() {
   drawShadow(g, P2, stage.shadow); drawShadow(g, P1, stage.shadow);
   const order = lastAttacker === P1 ? [P2, P1] : [P1, P2];
   for (const f of order) { drawTrail(g, f.trail, TRAIL_LIFE); drawRibbons(g, f, pals.get(f)); drawFighter(g, f, pals.get(f)); }
+  if (scene === "select" && hideP2) drawText(g, "?", P2.x, GROUND - 150, 64, "#ffd93b", "center", 10);
   drawDust(g);
   for (const f of order) drawDizzy(g, f, time.wt);
   drawFx(g);
@@ -562,10 +629,11 @@ function render() {
     if (scene === "lobby") drawLobby(g);
     else { drawLogo(g, W / 2, 106, time.wt); drawMenu(g, menu, W / 2, 205, time.wt); }
     if (notice.t > 0) drawText(g, notice.text, W / 2, H - 16, 15, "#ffd93b", "center", 5);
-    drawText(g, isMuted() ? "SOUND OFF  (M)" : "M: sound on/off", W - 14, H - 16, 12, "#fff8ec", "right", 4);
+    if (scene === "title") drawSoundButton(g);
     if (showControls) drawControls(g);
     return;
   }
+  if (scene === "select") { drawSelect(g); return; }
   drawHud(g, P1, P2, {
     scene, mode: MODES[mode], level: AI.level, stage: stage.name, slow, banner: banner(),
     timer: scene === "match" ? Math.ceil(match.timer) : null, wins: scene === "match" ? match.wins : null, touch: touch.on, muted: isMuted(),
@@ -576,7 +644,55 @@ function render() {
     const top = menu.kind === "pause" || menu.kind === "net" ? Math.max(150, 300 - menu.items.length * 30) : 300;
     if (menu.kind === "pause" || menu.kind === "net") { dim(g, 0.5); drawText(g, menu.kind === "net" ? "MENU" : "PAUSED", W / 2, top - 55, 44, "#ffd93b", "center", 10); }
     drawMenu(g, menu, W / 2, top, time.wt);
-  } else if (!showControls && (scene === "match" || scene === "practice")) drawTouch(g);
+  } else if (!showControls && (scene === "match" || scene === "practice")) drawTouch(g, me().sp / MAX_SP);
+}
+
+// A sound on/off button in the corner of the title screen (M on a keyboard, a tap on a phone).
+const SOUND_BTN = { x: W - 128, y: H - 40, w: 114, h: 28 };
+function drawSoundButton(g) {
+  const b = SOUND_BTN, off = isMuted();
+  g.fillStyle = "#1d1622"; g.beginPath(); g.roundRect(b.x - 2, b.y - 2, b.w + 4, b.h + 4, 10); g.fill();
+  g.fillStyle = off ? "#ff8a3d" : "#fff8ec"; g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 8); g.fill();
+  g.font = '900 13px "Arial Black", Impact, system-ui, sans-serif'; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#1d1622";
+  g.fillText(off ? "SOUND OFF" : "SOUND ON", b.x + b.w / 2, b.y + b.h / 2 + 1);
+  if (!touch.on) drawText(g, "M", b.x - 10, b.y + b.h / 2, 12, "#fff8ec", "right", 4);
+}
+const inSoundButton = (x, y) => x >= SOUND_BTN.x && x <= SOUND_BTN.x + SOUND_BTN.w && y >= SOUND_BTN.y - 6 && y <= SOUND_BTN.y + SOUND_BTN.h + 6;
+
+/** Ratings out of 5 for the select screen, from the numbers in fighters.js. */
+const rate = (v) => Math.max(1, Math.min(5, Math.round(v)));
+const STATS = [["POWER", (c) => rate(3 + (c.power - 1) * 12)], ["SPEED", (c) => rate(3 + (c.speed - 1) * 12)],
+  ["TOUGHNESS", (c) => rate(3 + (1 - c.tough) * 14)], ["REACH", (c) => rate(3 + (c.size - 1) * 15)]];
+function drawCard(g, c, cx, side) {
+  const x = cx - 113, y = 62, w = 226;
+  g.fillStyle = "rgba(29,22,34,0.72)"; g.beginPath(); g.roundRect(x, y, w, 186, 14); g.fill();
+  drawText(g, side, cx, y + 16, 12, "#fff8ec", "center", 4);
+  if (!c) {
+    drawText(g, "RANDOM", cx, y + 50, 32, "#ffd93b", "center", 8);
+    drawText(g, "Picked when the fight starts", cx, y + 84, 13, "#fff8ec", "center", 4);
+    return;
+  }
+  drawText(g, c.name, cx, y + 48, 34, "#ffd93b", "center", 8);
+  drawText(g, c.blurb, cx, y + 78, 13, "#fff8ec", "center", 4);
+  STATS.forEach(([label, f], i) => {
+    const yy = y + 100 + i * 17, n = f(c);
+    g.font = '800 11px system-ui, -apple-system, sans-serif'; g.textAlign = "right"; g.textBaseline = "middle"; g.fillStyle = "#fff8ec";
+    g.fillText(label, cx - 8, yy);
+    for (let k = 0; k < 5; k++) { g.fillStyle = k < n ? "#ffd93b" : "#4a3b46"; g.beginPath(); g.roundRect(cx + 2 + k * 18, yy - 5, 14, 10, 3); g.fill(); }
+  });
+  drawText(g, `★ ${c.specialName}`, cx, y + 170, 13, "#ffe14d", "center", 4);
+}
+function drawSelect(g) {
+  const gr = g.createLinearGradient(0, 0, 0, H);
+  gr.addColorStop(0, "rgba(23,18,29,0.55)"); gr.addColorStop(0.6, "rgba(23,18,29,0.25)"); gr.addColorStop(1, "rgba(23,18,29,0.45)");
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  drawText(g, "CHOOSE YOUR FIGHTER", W / 2, 32, 28, "#ffd93b", "center", 8);
+  drawCard(g, P1.ch, W / 2 - 117, "YOU");
+  drawCard(g, hideP2 ? null : P2.ch, W / 2 + 117, selectFor === "practice" ? "PRACTICE PARTNER" : `CPU · ${settings.level.toUpperCase()}`);
+  drawMenu(g, menu, W / 2, 268, time.wt);
+  const c = P1.ch;
+  drawText(g, `Your signature move: ${c.specialName}, ${c.specialHow}.`, W / 2, H - 38, 13, "#fff8ec", "center", 4);
+  drawText(g, touch.on ? "Fill the gold meter by fighting, then tap SPECIAL." : "Fill the gold meter by fighting, then press SPACE.", W / 2, H - 18, 13, "#fff8ec", "center", 4);
 }
 
 // --- the loop ---
@@ -597,10 +713,11 @@ function frame(now) {
     if (showControls) { if (anyPressed()) showControls = false; }
     else if (menu) {
       if ((menu.kind === "pause" || menu.kind === "net") && take("Escape", "KeyP")) doAction("resume");
+      else if (scene === "select" && take("Escape")) goTitle();
       else if (scene === "lobby" && lobby.kind === "join") { lobbyKeys(); menuSounds(() => menuKeys(menu)); }
       else menuSounds(() => menuKeys(menu));
     } else if ((scene === "match" || scene === "practice") && (take("Escape", "KeyP") || isPortrait())) openPause();
-    if (paused()) fdt = 0;
+    if (paused() || window.__hold) fdt = 0; // __hold: test scripts step the game by hand
     if (koSlow > 0 && freeze <= 0) {
       // after the impact freeze: very slow at first, easing back to full speed
       koSlow = Math.max(0, koSlow - fdt);
@@ -634,6 +751,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (showControls) { showControls = false; return; }
   if (!menu) return;
   const r = canvas.getBoundingClientRect();
+  if (scene === "title" && inSoundButton(((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H)) { toggleMute(); soundToast = 1.6; return; }
   if (scene === "lobby" && lobby.kind === "join" && keypadTap(((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H)) return;
   menuSounds(() => menuPointer(menu, ((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H));
 });
@@ -659,6 +777,7 @@ if (/^[0-9]+$/.test(params.get("join") || "")) {
 }
 
 // Where to start. ?demo: computer vs computer; ?mode=Block (or Stand, Crouch, Jump, CPU): practice; ?fight: straight into a match.
+if (params.has("demo") || params.has("mode") || params.has("fight")) usePicks();
 if (params.has("demo")) {
   scene = "demo";
   if (LEVEL_NAMES.includes(params.get("demo"))) AI1.level = params.get("demo");
@@ -673,7 +792,7 @@ requestAnimationFrame(frame);
 
 // Test hook for screenshot scripts.
 window.__kf = {
-  P1, P2, AI, AI1, time, step, match, reset: resetFighters, startMatch, goTitle, doAction, lobby, get net() { return net; },
+  P1, P2, AI, AI1, time, step, match, reset: resetFighters, startMatch, goTitle, doAction, lobby, get net() { return net; }, setFighters: (a, b) => { setFighters(charById(a), charById(b)); resetFighters(); },
   setMode: (m) => { mode = Math.max(0, MODES.indexOf(m === "Fight" ? "CPU" : m)); },
   get scene() { return scene; }, get menu() { return menu; },
 };

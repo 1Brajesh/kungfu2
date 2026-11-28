@@ -49,6 +49,6 @@ export function readP1() {
   return {
     dir, speed: 1,
     crouch: isDown("KeyS", "ArrowDown"), block: isDown("KeyI"),
-    punch: take("KeyJ"), kick: take("KeyK"), heavy: take("KeyL"), jump: take("KeyW", "ArrowUp"), roll: take("KeyU"),
+    punch: take("KeyJ"), kick: take("KeyK"), heavy: take("KeyL"), jump: take("KeyW", "ArrowUp"), roll: take("KeyU"), special: take("Space", "KeyH"),
   };
 }

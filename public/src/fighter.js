@@ -1,8 +1,8 @@
 // One fighter: actions, movement, jumping, footsteps, ribbons, health, guard and hits.
 import { GROUND, SC, PI, L, STAGE, MIN_GAP, WALK_FWD, WALK_BACK, ACCEL, time, clamp } from "./config.js";
-import { STANCE, FOOT, BASE, MOVES, P, sampleMove, lerpPose, solve, lowestY } from "./rig.js";
+import { STANCE, FOOT, BASE, MOVES, P, sampleMove, lerpPose, solve, lowestY, strikeAt } from "./rig.js";
 
-export const MAX_HP = 100, MAX_GUARD = 100;
+export const MAX_HP = 100, MAX_GUARD = 100, MAX_SP = 100;
 const GRAVITY = 2200, JUMP_V = 720, JUMP_VX = 210;
 const BLEND = 0.1;             // s to blend out of a finished move
 const BUFFER = 0.32;           // s a button press waits for the fighter to be free
@@ -10,31 +10,47 @@ const COMBO_GAP = 0.3;         // s after a punch ends in which the next punch s
 const ROLL_COOLDOWN = 1.0;
 export const TRAIL_LIFE = 0.13; // s a strike streak lasts
 const GUARD_COST = 3, CHIP = 0.2, GUARD_REGEN = 30, GUARD_REGEN_DELAY = 0.6, GUARD_MIN = 25;
+// The gold meter fills by this much per point of damage: landing a hit, taking one, and blocking.
+const SP_HIT = 1.4, SP_HURT = 1.1, SP_BLOCKED = 0.5, SP_BLOCK = 0.7;
 /** Moves in which the fighter slides from a hit instead of walking. */
 const KNOCKBACK = new Set(["hitHigh", "hitGut", "blockHit", "stagger", "knockdown", "ko"]);
 
 const STAND = P("guard"), CROUCH = P("crouch"), BLOCK = P("block"), JUMP_TUCK = P("jumpTuck"), JUMP_STRETCH = P("jumpStretch");
 
-export function makeFighter(id, x, pal, sign) {
-  const f = { id, pal, home: x, phase: Math.random() * 6 };
+export function makeFighter(id, x, ch, sign) {
+  const f = { id, home: x, phase: Math.random() * 6 };
+  setCharacter(f, ch, false);
   resetFighter(f, x, sign);
   return f;
 }
 
+/** Makes f this character (alt: the other colours, for a mirror match). Call resetFighter after. */
+export function setCharacter(f, ch, alt) {
+  f.ch = ch; f.pal = alt ? ch.alt : ch.pal; f.sc = SC * ch.size; f.sol = null;
+}
+
+/** Headband ribbons, bun ribbons or a ponytail, by the character's look. */
+function ribbonsFor(look) {
+  if (look.hair === "pony") return [{ n: 7, seg: 5, w: 5.2, col: "hair", at: [-10.5, -6.5] }];
+  if (look.hair === "bun") return [{ n: 5, seg: 4.6, w: 2.6, col: "band", at: [-6, -15] }, { n: 4, seg: 4.2, w: 2.6, col: "band", at: [-7, -13.5] }];
+  if (look.band) return [{ n: 7, seg: 6, w: 3.8, col: "band", at: [-9.9, -6] }, { n: 6, seg: 5.2, w: 3.8, col: "band", at: [-9.9, -7.5] }];
+  return [];
+}
+
 export function resetFighter(f, x, sign) {
   Object.assign(f, {
-    x, y: 0, vx: 0, vy: 0, air: false, sign, hp: MAX_HP, guard: MAX_GUARD, lastBlockT: -9, blocking: false,
+    x, y: 0, vx: 0, vy: 0, air: false, sign, hp: MAX_HP, guard: MAX_GUARD, sp: 0, lastBlockT: -9, blocking: false, hitPart: null,
     move: null, mt: 0, from: null, hitDone: false, dived: false, buf: null, last: null, rollReady: 0, slideSign: sign, trailLimb: "", jumpDir: 0,
     airAtk: false, cw: 0, bw: 0, blendFrom: null, blendT: 0, stillT: 0, idleT: 0,
-    pose: Object.assign({}, BASE), sol: null, hx: x, hy: GROUND - SC * STANCE.hipH,
-    feet: [{ x: x + sign * SC * STANCE.front, step: null }, { x: x + sign * SC * STANCE.back, step: null }],
-    rib: [{ n: 7, seg: 6, pts: null }, { n: 6, seg: 5.2, pts: null }],
+    pose: Object.assign({}, BASE), sol: null, hx: x, hy: GROUND - f.sc * STANCE.hipH,
+    feet: [{ x: x + sign * f.sc * STANCE.front, step: null }, { x: x + sign * f.sc * STANCE.back, step: null }],
+    rib: ribbonsFor(f.ch.look).map((r) => ({ ...r, pts: null })),
     trail: [], events: [], skidT: 0,
   });
   finishFighter(f, 0);
 }
 
-export const toWorld = (f, pt) => [f.hx + f.sign * SC * pt[0], f.hy + SC * pt[1]];
+export const toWorld = (f, pt) => [f.hx + f.sign * f.sc * pt[0], f.hy + f.sc * pt[1]];
 
 function wrapRot(p) {
   const o = Object.assign({}, p);
@@ -44,7 +60,7 @@ function wrapRot(p) {
 
 export function startMove(f, name) {
   f.from = wrapRot(f.pose);
-  f.move = MOVES[name]; f.mt = 0; f.hitDone = false; f.dived = false; f.blendT = 0; f.slideSign = f.sign;
+  f.move = MOVES[name]; f.mt = 0; f.hitDone = false; f.hitPart = null; f.dived = false; f.hopped = false; f.blendT = 0; f.slideSign = f.sign;
 }
 
 function endMove(f) {
@@ -55,26 +71,32 @@ function endMove(f) {
 }
 
 const isInvulnerable = (f) => f.move && f.move.inv && f.mt >= f.move.inv[0] && f.mt <= f.move.inv[1];
+const hasArmor = (f) => f.move && f.move.armor && f.mt >= f.move.armor[0] && f.mt <= f.move.armor[1];
+export const specialReady = (f) => f.sp >= MAX_SP;
 
 /**
  * Phase 1: actions and movement.
- * intent = { dir: -1|0|1 (world), speed, crouch, block (held), punch, kick, heavy, jump, roll (pressed this update) }.
+ * intent = { dir: -1|0|1 (world), speed, crouch, block (held), punch, kick, heavy, jump, roll, special (pressed this update) }.
  */
 export function updateFighter(f, opp, dt, it) {
   if (!f.air && !f.move) {
     const ns = opp.x >= f.x ? 1 : -1;
     if (ns !== f.sign) { f.sign = ns; f.feet.reverse(); }
   }
-  for (const a of ["punch", "kick", "heavy", "jump", "roll"]) if (it[a]) f.buf = { a, t: time.gt };
+  for (const a of ["punch", "kick", "heavy", "jump", "roll", "special"]) if (it[a]) f.buf = { a, t: time.gt };
   const want = f.hp > 0 && f.buf && time.gt - f.buf.t < BUFFER ? f.buf.a : null;
 
   if (f.move) {
     const m = f.move;
-    f.mt += dt;
-    if (m.slide) f.vx = f.mt < m.slide.until ? m.slide.v * f.slideSign : f.vx * Math.exp(-12 * dt);
+    f.mt += m.atk ? dt * f.ch.quick : dt; // quick fighters' attacks play out faster
+    if (m.slide) f.vx = f.mt >= (m.slide.from || 0) && f.mt < m.slide.until ? m.slide.v * f.slideSign : f.vx * Math.exp(-12 * dt);
     if (m.dive && !f.dived && f.mt >= m.dive) { f.dived = true; f.vy = -950; }
+    if (m.hop && !f.hopped && f.mt >= m.hop.t) {
+      f.hopped = true; f.air = true; f.airAtk = true; f.vy = m.hop.vy; f.vx = m.hop.vx * f.sign;
+      f.events.push({ t: "jump", x: f.x });
+    }
     if ((m.name === "knockdown" || m.name === "ko") && f.mt - dt < 0.44 && f.mt >= 0.44) f.events.push({ t: "slam" });
-    if (m.atk && f.mt - dt < m.active[0] && f.mt >= m.active[0]) f.events.push({ t: "swing", move: m, x: f.x + f.sign * 50 });
+    if (m.atk) for (const h of m.hits) if (f.mt - dt < h.active[0] && f.mt >= h.active[0]) f.events.push({ t: "swing", move: h, x: f.x + f.sign * 50 });
     if (!m.hold && f.mt >= m.len) endMove(f);
   }
 
@@ -87,7 +109,8 @@ export function updateFighter(f, opp, dt, it) {
       else if (!m && !f.airAtk && (want === "kick" || want === "heavy")) next = "fly";
       if (next) f.airAtk = true;
     } else if (!m || (m.atk && !m.air && f.mt >= m.cancel)) {
-      if (want === "roll" && time.gt >= f.rollReady) next = it.dir === f.sign ? "rollF" : "rollB";
+      if (want === "special") { if (specialReady(f)) next = f.ch.special; else f.buf = null; }
+      else if (want === "roll" && time.gt >= f.rollReady) next = it.dir === f.sign ? "rollF" : "rollB";
       else if (want === "jump" && !m) next = "squat";
       else if ((want === "punch" || want === "kick") && it.crouch) next = "low";
       else if (want === "punch") {
@@ -101,6 +124,7 @@ export function updateFighter(f, opp, dt, it) {
       startMove(f, next);
       if (next.startsWith("roll")) { f.rollReady = time.gt + ROLL_COOLDOWN; f.events.push({ t: "roll", x: f.x, dir: next === "rollF" ? f.sign : -f.sign }); }
       if (next === "squat") f.jumpDir = it.dir;
+      if (MOVES[next].sig) { f.sp = 0; f.events.push({ t: "special", x: f.x, name: f.ch.specialName }); }
     }
   }
 
@@ -125,7 +149,7 @@ export function updateFighter(f, opp, dt, it) {
     if (Math.abs(f.vx) > 120 && (f.skidT -= dt) <= 0) { f.skidT = 0.045; f.events.push({ t: "skid", x: f.x - f.sign * 20, dir: Math.sign(f.vx), v: Math.abs(f.vx) }); }
   }
   else {
-    const walk = free && !blocking && !crouching ? it.dir * (it.dir === f.sign ? WALK_FWD : WALK_BACK) * it.speed : 0;
+    const walk = free && !blocking && !crouching ? it.dir * (it.dir === f.sign ? WALK_FWD : WALK_BACK) * it.speed * f.ch.speed : 0;
     f.vx = toward(f.vx, walk, mv ? ACCEL * 2 : ACCEL);
   }
   f.x = clamp(f.x + f.vx * dt, STAGE.left, STAGE.right);
@@ -178,7 +202,8 @@ export function finishFighter(f, dt) {
   const grounded = !f.air;
   const moving = grounded && Math.abs(f.vx) > 8;
   f.stillT = moving ? 0 : f.stillT + dt;
-  const rest = [f.x + f.sign * SC * (STANCE.front + p.reachF), f.x + f.sign * SC * (STANCE.back + p.reachB)];
+  const sc = f.sc;
+  const rest = [f.x + f.sign * sc * (STANCE.front + p.reachF), f.x + f.sign * sc * (STANCE.back + p.reachB)];
   const ik = [p.ikF, p.ikB], lift = [0, 0];
   let bob = 0;
   for (let i = 0; i < 2; i++) {
@@ -214,14 +239,14 @@ export function finishFighter(f, dt) {
 
   // --- skeleton ---
   f.hx = f.x;
-  let hy = GROUND - SC * (STANCE.hipH - p.hipDy + bob * 1.8) - f.y;
+  let hy = GROUND - sc * (STANCE.hipH - p.hipDy + bob * 1.8) - f.y;
   const solveAt = (hy) => {
-    const tgt = (i, h) => [(f.feet[i].x - f.hx) * f.sign / SC, (GROUND - SC * (h + lift[i] * 8) - hy) / SC];
-    return solve(p, tgt(0, FOOT.frontH), tgt(1, FOOT.backH), FOOT.frontAng - lift[0] * 0.4, FOOT.backAng - lift[1] * 0.1, (GROUND - hy) / SC);
+    const tgt = (i, h) => [(f.feet[i].x - f.hx) * f.sign / sc, (GROUND - sc * (h + lift[i] * 8) - hy) / sc];
+    return solve(p, tgt(0, FOOT.frontH), tgt(1, FOOT.backH), FOOT.frontAng - lift[0] * 0.4, FOOT.backAng - lift[1] * 0.1, (GROUND - hy) / sc);
   };
   let s = solveAt(hy);
   if (p.gs > 0.001) {
-    const snap = GROUND - SC * lowestY(s) - f.y;
+    const snap = GROUND - sc * lowestY(s) - f.y;
     hy += (snap - hy) * p.gs;
     s = solveAt(hy);
   }
@@ -239,10 +264,10 @@ export function finishVisuals(f, dt) {
   if (dt > 0) {
     f.rib.forEach((r, i) => updateRibbon(f, r, i, dt));
     // The streak follows the striking fist (or the foot, once chambered) from just before its strike window to its end.
-    const m = f.move, striking = m && m.limb && f.mt >= m.active[0] - (m.limb.startsWith("fist") ? 0.1 : 0.04) && f.mt <= m.active[1];
-    const limb = m && m.limb ? m.name : "";
+    const h = strikeAt(f.move, f.mt), striking = h && f.mt >= h.active[0] - (h.limb.startsWith("fist") ? 0.1 : 0.04) && f.mt <= h.active[1];
+    const limb = h ? h.name + h.part : "";
     if (limb !== f.trailLimb) { f.trail.length = 0; f.trailLimb = limb; }
-    if (striking) { const w = toWorld(f, LIMB[m.limb](s)); f.trail.push({ x: w[0], y: w[1], t: time.gt, w: m.pow || 1, fist: m.limb.startsWith("fist") }); }
+    if (striking) { const w = toWorld(f, LIMB[h.limb](s)); f.trail.push({ x: w[0], y: w[1], t: time.gt, w: h.pow || 1, fist: h.limb.startsWith("fist"), sig: !!h.sig }); }
     while (f.trail.length && time.gt - f.trail[0].t > TRAIL_LIFE) f.trail.shift();
   } else f.rib.forEach((r, i) => { if (!r.pts) updateRibbon(f, r, i, 1 / 60); });
 }
@@ -255,12 +280,12 @@ const r1 = (v) => Math.round(v * 10) / 10;
 export function snapFighter(f) {
   const j = [];
   for (const p of JOINTS(f.sol)) j.push(r1(p[0]), r1(p[1]));
-  return { x: r1(f.x), y: r1(f.y), hx: r1(f.hx), hy: r1(f.hy), s: f.sign, hp: f.hp, g: Math.round(f.guard), m: f.move ? f.move.name : "", mt: Math.round(f.mt * 1000) / 1000, r: r1(f.sol.headRot * 100) / 100, j };
+  return { x: r1(f.x), y: r1(f.y), hx: r1(f.hx), hy: r1(f.hy), s: f.sign, hp: f.hp, g: Math.round(f.guard), sp: Math.round(f.sp), m: f.move ? f.move.name : "", mt: Math.round(f.mt * 1000) / 1000, r: r1(f.sol.headRot * 100) / 100, j };
 }
 
 /** Puts a fighter where a snapshot says it is. */
 export function applySnap(f, d, dt) {
-  Object.assign(f, { x: d.x, y: d.y, hx: d.hx, hy: d.hy, sign: d.s, hp: d.hp, guard: d.g, move: d.m ? MOVES[d.m] : null, mt: d.mt });
+  Object.assign(f, { x: d.x, y: d.y, hx: d.hx, hy: d.hy, sign: d.s, hp: d.hp, guard: d.g, sp: d.sp || 0, move: d.m ? MOVES[d.m] : null, mt: d.mt });
   const s = f.sol, pts = JOINTS(s);
   for (let i = 0; i < pts.length; i++) { pts[i][0] = d.j[2 * i]; pts[i][1] = d.j[2 * i + 1]; }
   s.headRot = d.r;
@@ -269,11 +294,11 @@ export function applySnap(f, d, dt) {
 
 function updateRibbon(f, r, i, dt) {
   const s = f.sol, c = Math.cos(s.headRot), sn = Math.sin(s.headRot);
-  const ox = -L.headR * 0.9, oy = -6 - i * 1.5;
+  const [ox, oy] = r.at;
   const a = toWorld(f, [s.head[0] + ox * c - oy * sn, s.head[1] + ox * sn + oy * c]);
   if (!r.pts) {
     r.pts = [];
-    for (let j = 0; j < r.n; j++) { const x = a[0] - f.sign * j * r.seg * SC, y = a[1] + j * 2; r.pts.push({ x, y, px: x, py: y }); }
+    for (let j = 0; j < r.n; j++) { const x = a[0] - f.sign * j * r.seg * f.sc, y = a[1] + j * 2; r.pts.push({ x, y, px: x, py: y }); }
   }
   const pts = r.pts, wt = time.wt;
   Object.assign(pts[0], { x: a[0], y: a[1], px: a[0], py: a[1] });
@@ -285,7 +310,7 @@ function updateRibbon(f, r, i, dt) {
     q.y += vy + (380 + 120 * Math.sin(wt * 4.3 + j)) * dt2;
     if (q.y > GROUND + 2) q.y = GROUND + 2;
   }
-  const seg = r.seg * SC;
+  const seg = r.seg * f.sc;
   for (let it = 0; it < 4; it++) {
     for (let j = 1; j < r.n; j++) {
       const p = pts[j - 1], q = pts[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1e-6, diff = (d - seg) / d;
@@ -296,20 +321,20 @@ function updateRibbon(f, r, i, dt) {
 }
 
 // ---------- hits ----------
-export const LIMB = { fistF: (s) => s.aF.wr, fistB: (s) => s.aB.wr, toeF: (s) => s.lF.toe, toeB: (s) => s.lB.toe };
+export const LIMB = { fistF: (s) => s.aF.wr, fistB: (s) => s.aB.wr, toeF: (s) => s.lF.toe, toeB: (s) => s.lB.toe, elbowF: (s) => s.aF.el };
 
 /** The parts of the body that can be hit (arms can't), in world px. */
 export function hurtShapes(f) {
-  const s = f.sol, w = (p) => toWorld(f, p);
+  const s = f.sol, w = (p) => toWorld(f, p), k = f.sc * (f.ch.look.bulk || 1);
   return [
-    { a: w(s.hip), b: w(s.neck), r: SC * 14, part: "body" },
-    { a: w(s.head), b: w(s.head), r: SC * 12, part: "head" },
-    { a: w(s.hip), b: w(s.lF.knee), r: SC * 7, part: "legs" }, { a: w(s.lF.knee), b: w(s.lF.an), r: SC * 6, part: "legs" },
-    { a: w(s.hip), b: w(s.lB.knee), r: SC * 7, part: "legs" }, { a: w(s.lB.knee), b: w(s.lB.an), r: SC * 6, part: "legs" },
-    { a: w(s.lF.an), b: w(s.lF.toe), r: SC * 4, part: "legs" }, { a: w(s.lB.an), b: w(s.lB.toe), r: SC * 4, part: "legs" },
+    { a: w(s.hip), b: w(s.neck), r: k * 14, part: "body" },
+    { a: w(s.head), b: w(s.head), r: f.sc * 12, part: "head" },
+    { a: w(s.hip), b: w(s.lF.knee), r: k * 7, part: "legs" }, { a: w(s.lF.knee), b: w(s.lF.an), r: k * 6, part: "legs" },
+    { a: w(s.hip), b: w(s.lB.knee), r: k * 7, part: "legs" }, { a: w(s.lB.knee), b: w(s.lB.an), r: k * 6, part: "legs" },
+    { a: w(s.lF.an), b: w(s.lF.toe), r: f.sc * 4, part: "legs" }, { a: w(s.lB.an), b: w(s.lB.toe), r: f.sc * 4, part: "legs" },
   ];
 }
-export const strikeRadius = (limb) => SC * (limb.startsWith("fist") ? 4.6 : 5);
+export const strikeRadius = (f, limb) => f.sc * (limb.startsWith("fist") ? 4.6 : limb === "elbowF" ? 7 : 5);
 
 function distToSeg(p, a, b) {
   const dx = b[0] - a[0], dy = b[1] - a[1];
@@ -322,13 +347,14 @@ function distToSeg(p, a, b) {
  * along since the last update is tested, so fast strikes can't pass through a limb between frames.
  */
 export function checkHit(att, def) {
-  const m = att.move;
-  const pt = m && m.limb ? toWorld(att, LIMB[m.limb](att.sol)) : null;
+  const m = strikeAt(att.move, att.mt);
+  const pt = m ? toWorld(att, LIMB[m.limb](att.sol)) : null;
   const prev = att.prevStrike;
   att.prevStrike = pt ? { m, x: pt[0], y: pt[1] } : null;
-  if (!m || !m.active || att.hitDone || att.mt < m.active[0] || att.mt > m.active[1]) return null;
-  if (def.hp <= 0 || isInvulnerable(def)) return null;
-  const from = prev && prev.m === m ? [prev.x, prev.y] : pt, rr = strikeRadius(m.limb);
+  if (!m || att.mt < m.active[0] || att.mt > m.active[1]) return null;
+  if (att.hitPart !== m) { att.hitPart = m; att.hitDone = false; } // each strike of a signature move can land
+  if (att.hitDone || def.hp <= 0 || isInvulnerable(def)) return null;
+  const from = prev && prev.m === m ? [prev.x, prev.y] : pt, rr = strikeRadius(att, m.limb);
   const shapes = hurtShapes(def);
   for (let i = 1; i <= 4; i++) {
     const u = i / 4, q = [from[0] + (pt[0] - from[0]) * u, from[1] + (pt[1] - from[1]) * u];
@@ -342,19 +368,24 @@ export function checkHit(att, def) {
 /** Applies a landed strike. Returns what happened: hit, block, break (guard broken), kd (knocked down) or ko. */
 export function applyHit(def, att, hit) {
   const m = hit.m, dir = att.sign;
+  const dmg = Math.max(1, Math.round(m.dmg * att.ch.power * def.ch.tough));
+  const gain = (f, k) => { if (!m.sig) f.sp = Math.min(MAX_SP, f.sp + dmg * k); };
   const ko = () => { startMove(def, "ko"); def.hp = 0; def.vx = dir * 380; def.air = true; def.vy = Math.max(def.vy, 320); return { kind: "ko", pow: 2.2 }; };
   const facing = def.sign === -att.sign;
   if (def.blocking && !m.low && facing && !def.air) {
     def.lastBlockT = time.gt;
-    def.guard -= m.dmg * GUARD_COST;
-    def.hp = Math.max(0, def.hp - Math.ceil(m.dmg * CHIP));
+    def.guard -= dmg * GUARD_COST;
+    def.hp = Math.max(0, def.hp - Math.ceil(dmg * CHIP));
+    gain(att, SP_BLOCKED); gain(def, SP_BLOCK);
     if (def.hp <= 0) return ko();
     if (def.guard <= 0) { def.guard = 0; startMove(def, "stagger"); def.vx = dir * 170; return { kind: "break", pow: 1.6 }; }
     startMove(def, "blockHit"); def.vx = dir * m.push * 0.55;
     return { kind: "block", pow: m.pow * 0.8 };
   }
-  def.hp = Math.max(0, def.hp - m.dmg);
+  def.hp = Math.max(0, def.hp - dmg);
+  gain(att, SP_HIT); gain(def, SP_HURT);
   if (def.hp <= 0) return ko();
+  if (hasArmor(def)) return { kind: "hit", pow: m.pow * 0.8 }; // the charge keeps going
   if (m.kd || def.air) {
     startMove(def, "knockdown"); def.vx = dir * 330;
     if (!def.air) { def.air = true; def.vy = 260; }

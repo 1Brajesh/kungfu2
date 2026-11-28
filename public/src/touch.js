@@ -1,7 +1,8 @@
 // On-screen controls for phones and tablets. They show once the screen is touched (or with ?touch)
 // and turn into the same keys the keyboard uses, so the game itself doesn't know the difference.
 //   Left half of the screen: a floating stick (left/right walk, up jumps, down crouches).
-//   Bottom right: punch, kick, heavy, block (hold) and roll. A finger can slide from button to button.
+//   Bottom right: punch, kick, heavy, block (hold), roll and special (lights up when the gold meter is full).
+//   A finger can slide from button to button.
 //   Top middle: pause.
 import { W, H, OUT, PI, params } from "./config.js";
 import { touchPress, touchHold, touchRelease } from "./input.js";
@@ -14,6 +15,7 @@ const BUTTONS = [
   { code: "KeyL", label: "HEAVY", x: 790, y: 385, r: 38, col: "#ff8a3d" },
   { code: "KeyI", label: "BLOCK", x: 695, y: 500, r: 38, col: "#b9f0a0", hold: true },
   { code: "KeyU", label: "ROLL", x: 885, y: 335, r: 34, col: "#e3b8ff" },
+  { code: "Space", label: "SPECIAL", x: 695, y: 400, r: 36, col: "#ffd93b", special: true },
 ];
 const PAUSE = { x: W / 2, y: 92, r: 20 };
 const STICK = { x: 130, y: 430, r: 64, travel: 50 };
@@ -121,7 +123,8 @@ function ring(g, x, y, r, fill, line = 4) {
   g.fillStyle = fill; g.fill(); g.lineWidth = line; g.strokeStyle = "rgba(29,22,34,0.75)"; g.stroke();
 }
 
-export function drawTouch(g) {
+/** ready: how full the player's gold meter is (0–1); SPECIAL lights up at 1. */
+export function drawTouch(g, ready = 0) {
   if (!touch.on) return;
   g.save();
   // stick
@@ -136,10 +139,13 @@ export function drawTouch(g) {
   const held = new Set([...ptrs.values()].filter((p) => p.btn).map((p) => p.btn));
   g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
   for (const b of BUTTONS) {
-    const on = held.has(b);
-    ring(g, b.x, b.y, b.r * (on ? 0.93 : 1), on ? b.col : "rgba(255,248,236,0.28)");
-    if (!on) { g.beginPath(); g.arc(b.x, b.y, b.r - 6, 0, PI * 2); g.lineWidth = 3; g.strokeStyle = b.col; g.globalAlpha = 0.7; g.stroke(); g.globalAlpha = 1; }
-    g.font = `900 ${b.r > 40 ? 14 : 12}px "Arial Black", Impact, system-ui, sans-serif`;
+    const on = held.has(b), lit = b.special && ready >= 1;
+    g.globalAlpha = b.special && !lit ? 0.55 : 1;
+    ring(g, b.x, b.y, b.r * (on ? 0.93 : 1), on ? b.col : lit ? `rgba(255,217,59,${0.45 + 0.25 * Math.sin(performance.now() / 110)})` : "rgba(255,248,236,0.28)");
+    if (b.special && !lit) { g.beginPath(); g.arc(b.x, b.y, b.r - 6, -PI / 2, -PI / 2 + ready * 2 * PI); g.lineWidth = 5; g.strokeStyle = b.col; g.stroke(); }
+    g.globalAlpha = 1;
+    if (!on && (!b.special || lit)) { g.beginPath(); g.arc(b.x, b.y, b.r - 6, 0, PI * 2); g.lineWidth = 3; g.strokeStyle = b.col; g.globalAlpha = 0.7; g.stroke(); g.globalAlpha = 1; }
+    g.font = `900 ${b.r > 40 ? 14 : b.special ? 10 : 12}px "Arial Black", Impact, system-ui, sans-serif`;
     g.lineWidth = 4; g.strokeStyle = OUT; g.strokeText(b.label, b.x, b.y + 1);
     g.fillStyle = "#fff8ec"; g.fillText(b.label, b.x, b.y + 1);
   }

@@ -55,6 +55,13 @@ export function fighterEvent(e, f) {
   } else if (e.t === "slam") spawnDust(e.x, 12, 9, 110, 0, 160, 0.65);
   else if (e.t === "skid") spawnDust(e.x, 1, 4 + Math.min(4, e.v / 120), 6, -e.dir, 50, 0.4);
   else if (e.t === "roll") spawnDust(e.x, 4, 6, 20, -e.dir, 90, 0.45);
+  else if (e.t === "special") {
+    // the signature move's name pops up over the fighter, with a gold ring
+    parts.push({ t: "call", x: e.x, y: 150, life: 1.1, max: 1.1, text: e.name });
+    parts.push({ t: "ring", x: e.x, y: GROUND - 110, life: 0.35, max: 0.35, r: 90, gold: true });
+    spawnDust(e.x, 6, 7, 40, 0, 120, 0.5);
+    flash = Math.max(flash, 0.06);
+  }
 }
 
 export const clearFx = () => { parts = []; dust = []; flash = 0; };
@@ -109,8 +116,18 @@ export function drawFx(g) {
         g.strokeStyle = OUT; g.lineWidth = 5 * a + 1; lineXY(g, x0, y0, x1, y1);
         g.strokeStyle = "#fff"; g.lineWidth = 2.6 * a; lineXY(g, x0, y0, x1, y1);
       }
+    } else if (p.t === "call") {
+      g.save(); g.translate(Math.max(150, Math.min(W - 150, p.x)), p.y - prog * 18);
+      const s = prog < 0.1 ? 0.5 + (prog / 0.1) * 0.6 : 1.1 - Math.min(0.1, prog - 0.1);
+      g.scale(s, s); g.globalAlpha = Math.min(1, a * 4);
+      g.font = '900 30px "Arial Black", Impact, system-ui, sans-serif';
+      g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+      g.lineWidth = 8; g.strokeStyle = OUT; g.strokeText(p.text, 0, 0);
+      g.fillStyle = "#c0392b"; g.fillText(p.text, 0, 4);
+      g.fillStyle = "#ffe14d"; g.fillText(p.text, 0, 0);
+      g.restore();
     } else if (p.t === "ring") {
-      g.strokeStyle = `rgba(255,255,255,${a * 0.9})`; g.lineWidth = 3 + 7 * a;
+      g.strokeStyle = p.gold ? `rgba(255,217,59,${a * 0.9})` : `rgba(255,255,255,${a * 0.9})`; g.lineWidth = 3 + 7 * a;
       g.beginPath(); g.ellipse(p.x, p.y, p.r * (0.4 + prog), p.r * (0.4 + prog) * 0.8, 0, 0, PI * 2); g.stroke();
     } else if (p.t === "star") {
       const rr = p.r * (0.75 + 0.6 * Math.min(1, prog * 3));
@@ -175,7 +192,7 @@ export function drawTrail(g, trail, life) {
           i === from ? g.moveTo(x, y) : g.lineTo(x, y);
         }
         const w = (2.2 + head.w) * fresh;
-        g.strokeStyle = pass ? "#fff" : OUT; g.lineWidth = pass ? w : w + 3; g.stroke();
+        g.strokeStyle = pass ? (head.sig ? "#ffe14d" : "#fff") : OUT; g.lineWidth = pass ? w : w + 3; g.stroke();
       }
     }
     return;
@@ -196,6 +213,6 @@ export function drawTrail(g, trail, life) {
   const tip = () => circlePath(g, [head.x, head.y], maxW);
   g.strokeStyle = OUT; g.lineWidth = 3.5;
   body(); g.stroke(); tip(); g.stroke();
-  g.fillStyle = "#fff";
+  g.fillStyle = head.sig ? "#ffe14d" : "#fff";
   body(); g.fill(); tip(); g.fill();
 }

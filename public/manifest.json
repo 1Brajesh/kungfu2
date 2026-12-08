@@ -1,9 +1,17 @@
 {
+  "id": "/",
   "name": "KungFu 2",
   "short_name": "KungFu 2",
+  "description": "A cartoon kung fu fighting game. Every fighter drawn in code.",
   "start_url": "/",
+  "scope": "/",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#17121d",
-  "theme_color": "#17121d"
+  "theme_color": "#17121d",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }

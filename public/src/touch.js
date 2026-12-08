@@ -58,7 +58,7 @@ function release(p) {
 
 function down(e) {
   if (e.pointerType === "mouse") return;
-  if (!touch.on) { touch.on = true; goFullscreen(); }
+  if (!touch.on) touch.on = true;
   if (!hooks.active()) return;
   const [x, y] = toGame(e);
   if (Math.hypot(x - PAUSE.x, y - PAUSE.y) < PAUSE.r * 1.8) { release({ kind: "stick" }); touchRelease(); ptrs.clear(); hooks.onPause(); return; }
@@ -94,8 +94,12 @@ function up(e) {
   release(p); ptrs.delete(e.pointerId);
 }
 
-function goFullscreen() {
-  // Android browsers allow full screen and a landscape lock; iPhones ignore this.
+// Android browsers allow full screen and a landscape lock; iPhones ignore this.
+// Browsers only allow it right after a tap, and for a finger that moment is when it lifts
+// (pointerup / touchend), not when it lands. It asks again on any later tap if you left full screen.
+const appMode = () => matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches;
+function goFullscreen(e) {
+  if (e.pointerType === "mouse" || document.fullscreenElement || appMode()) return;
   const el = document.documentElement;
   try { el.requestFullscreen?.({ navigationUI: "hide" })?.then(() => screen.orientation?.lock?.("landscape")).catch(() => {}); } catch { /* ignore */ }
 }
@@ -106,6 +110,7 @@ export function initTouch(canvas, h) {
   addEventListener("pointerdown", down, { passive: false });
   addEventListener("pointermove", move, { passive: false });
   addEventListener("pointerup", up);
+  addEventListener("pointerup", goFullscreen);
   addEventListener("pointercancel", up);
   // a real keyboard hides the touch controls again
   addEventListener("keydown", () => { if (!params.has("touch")) touch.on = false; });
